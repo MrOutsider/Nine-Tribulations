@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
   =====================================================================
-  NINE TRIBULATIONS - Prototype 0 "First Breath"
-  Single file. No dependencies. No network. localStorage is optional.
+  NINE TRIBULATIONS "First Breath"
+  Version 0.0.1
+  Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
   ---------------------------------------------------------------------
@@ -29,13 +30,42 @@
       setText / setHTML / setStyle / setProp and fire only on real change.
   R9. CHANGES ARE TRACEABLE. Every fix carries enough context that the
       diff explains itself.
+
+  CHANGELOG
+  ---------------------------------------------------------------------
+  0.0.1  Second Realm content (Qi Condensation)
+    Phase 0  SEALS is now the single source of truth for which layers are
+             walled and how. `bott` and `final` are deleted; every reader
+             (isBott, neededPill, odds, render, attempt, openBreakthrough)
+             goes through sealKind()/sealDef()/isFinal().
+    Phase 1  Impurity ledger (owner: changeImpurity), Careful/Rushed
+             condensing stance (owner: layerCost), Settle (free sink,
+             key S), Pill of Clarity. Furnace rows are now generated from
+             RECIPES so price, effect and realm gate cannot drift.
+    Phase 2  Layer 5 = the Turbid Gate (impurity ceiling).
+             Layer 9 = the Heart Demon (certain passage priced in years,
+             scaled by how fast the player has already run).
+             Extracted owners: spendYears() for discrete year spends,
+             shieldPool() for the tribulation shield pool.
+    Phase 3  run.demonBargained is read by the tribulation, its modal
+             text and the Dao Record - the Second Realm now outlives
+             itself into the Foundation. Threshold toasts at 75 and 100.
+             --strain tints the Second Realm backdrop with impurity.
+             Also closes a pre-existing R5 gap: years, deviation,
+             gatherCd, gardenT and herbs are validated as finite numbers.
+    Storage  The key is now "nine-tribulations". The "proto0" segment was a
+             build label, not a name, so it is gone - and migrateLegacySave()
+             carries a save written under the old key forward once, then
+             removes it, so nothing is orphaned by the rename. "Erase all"
+             removes both keys: clearing only the live one would let the
+             migration hand an erased save straight back on the next boot.
   =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations - Prototype 0</title>
+<title>Nine Tribulations · v0.0.1</title>
 <style>
 :root{
   --paper:#f2ece0;
@@ -51,6 +81,9 @@
   --line:rgba(34,31,28,.18);
   --shadow:0 2px 0 rgba(34,31,28,.08);
   --fs:16px;
+  /* Impurity tint of the Second Realm backdrop. Written by render() only
+     when the rounded tint step changes, never every frame. */
+  --strain:0;
 }
 body.big{--fs:18px}
 *{box-sizing:border-box}
@@ -108,7 +141,9 @@ h2{
   transition:background 1.2s ease;
   background:radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%);
 }
-#scene.r1{background:radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%)}
+#scene.r1{background:
+  radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%),
+  radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
 #scene.r2{background:
   radial-gradient(80% 50% at 50% 90%, rgba(255,255,255,.7), transparent 70%),
   radial-gradient(60% 40% at 50% 30%, rgba(109,90,140,.28), transparent 70%)}
@@ -155,6 +190,28 @@ button.mini{
 }
 button.mini:hover:not(:disabled){border-color:var(--ink)}
 button.mini:disabled{opacity:.4;cursor:not-allowed}
+/* The active stance in the Careful/Rushed pair. */
+button.mini.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* ---------- impurity ledger (Second Realm) ---------- */
+/* Hidden outright outside Qi Condensation, so it is never a control that
+   sits on screen unable to act (R7). */
+#impurityWrap{margin-top:10px}
+#impurityWrap[hidden]{display:none}
+#impurityBar{
+  height:10px;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(255,255,255,.6);
+}
+#impurityFill{height:100%;width:0;background:var(--cinnabar);transition:width .2s linear}
+#impurityLabel{
+  font-size:.8em;color:var(--ink-soft);margin-top:5px;
+  display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+}
+#impurityRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#condenseRow{
+  display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+  margin-top:10px;font-size:.85em;
+}
 
 /* ---------- meridian ---------- */
 #meridianWrap{position:relative;min-height:100px}
@@ -187,7 +244,6 @@ button.mini:disabled{opacity:.4;cursor:not-allowed}
 }
 .recipe:first-of-type{border-top:0}
 .recipe .meta{font-size:.85em;color:var(--ink-soft)}
-.recipe.locked{opacity:.45}
 #brewBox{margin-top:8px;font-size:.85em;color:var(--ink-soft)}
 #brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px}
 #brewFill{height:100%;width:0;background:var(--gold)}
@@ -283,6 +339,20 @@ footer#foot{
         <div id="reqLine" style="font-size:.85em;color:var(--cinnabar);margin-top:4px"></div>
       </div>
 
+      <!-- Second Realm ledger. Hidden outside Qi Condensation so it is
+           never a control sitting on screen unable to act (R7). -->
+      <div id="impurityWrap" hidden>
+        <div id="impurityBar"><div id="impurityFill"></div></div>
+        <div id="impurityLabel">
+          <span id="impurityNow">impurity 0 / 100</span>
+          <span id="impurityHint"></span>
+        </div>
+        <div id="impurityRow">
+          <button class="mini" id="settleBtn" disabled>Settle -20</button>
+          <span id="settleWhy" style="color:var(--ink-faint);font-size:.85em"></span>
+        </div>
+      </div>
+
       <div class="actions">
         <button class="act" id="breathBtn">CIRCULATE <span style="opacity:.6;font-weight:400">(Space)</span></button>
         <button class="act ghost" id="mainBtn" disabled>ADVANCE</button>
@@ -290,7 +360,16 @@ footer#foot{
 
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:.85em">
         <label><input type="checkbox" id="autoChk" checked> auto-advance layers</label>
-        <span style="color:var(--ink-faint)">bottlenecks always need a pill + your consent</span>
+        <span style="color:var(--ink-faint)">sealed layers always need a pill + your consent</span>
+      </div>
+
+      <!-- The condensing stance is always visible; outside the Second
+           Realm its buttons are disabled and #condenseWhy says why (R7). -->
+      <div id="condenseRow">
+        <span style="color:var(--ink-faint)">Condense:</span>
+        <button class="mini" data-condense="careful">Careful</button>
+        <button class="mini" data-condense="rushed">Rushed</button>
+        <span id="condenseWhy" style="color:var(--ink-faint)"></span>
       </div>
     </section>
 
@@ -318,19 +397,10 @@ footer#foot{
         <div style="margin-top:10px">
           <button class="mini" id="furnaceBtn" disabled>Furnace - locked (B)</button>
         </div>
+        <!-- Rows are generated from RECIPES (buildFurnaceUI) so the price,
+             the effect and the realm gate have exactly one definition. -->
         <div id="furnacePanel" hidden>
-          <div class="recipe">
-            <div><b>Qi-Gathering Pill</b><div class="meta">3 herbs · 500 qi · 8s — opens a bottleneck</div></div>
-            <button class="mini" data-brew="qiPill">Brew</button>
-          </div>
-          <div class="recipe">
-            <div><b>Pill of Longevity</b><div class="meta">3 herbs · 1,000 qi · 6s — +10 years of life</div></div>
-            <button class="mini" data-brew="longPill">Brew</button>
-          </div>
-          <div class="recipe" id="foundRecipe">
-            <div><b>Foundation Pill</b><div class="meta">6 herbs · 5,000 qi · 15s — the Foundation threshold</div></div>
-            <button class="mini" data-brew="foundPill">Brew</button>
-          </div>
+          <div id="recipeList"></div>
           <div id="brewBox">The furnace is cold.</div>
         </div>
       </section>
@@ -343,7 +413,9 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span>Prototype 0 · one screen · no offline · one life ≈ 20 min</span>
+    <!-- Pre-script fallback. VERSION in the script is authoritative;
+         boot() overwrites this on load. -->
+    <span id="buildLine">v0.0.1</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -362,25 +434,65 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS - Prototype 0
-   See the coding rules (R1-R9) in the comment at the top of this file.
+   NINE TRIBULATIONS, version 0.0.1
+   See the coding rules (R1-R9) and the changelog in the comment at the
+   top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
-const LS = "nine-tribulations-proto0-v1";
+/* Storage keys. LS is the live key. LEGACY_LS exists only so a save written
+   before the rename can be carried forward once - see migrateLegacySave().
+   Changing LS without a migration silently orphans every existing save, so
+   treat it as load-bearing, not as a name. */
+const LS        = "nine-tribulations";
+const LEGACY_LS = "nine-tribulations-proto0-v1";
+/* Set when a legacy save is carried forward, so boot() can tell the player
+   their life survived the rename. */
+let legacyMoved = false;
+/* Single source of truth for the build stamp. Read by boot(). */
+const VERSION = "0.0.1";
+
+/* One-time forward migration, run before load() reads anything. Copies the
+   old key's payload verbatim to the new one and removes the old key, so
+   there is exactly one copy on disk and no read path still points at the
+   stale name. The payload is deliberately not inspected here: load()
+   validates whatever string it is handed, and inspecting it twice would
+   give the schema two owners. */
+function migrateLegacySave(){
+  try{
+    if(localStorage.getItem(LS)) return;          // already on the new key
+    const old = localStorage.getItem(LEGACY_LS);
+    if(!old) return;                              // nothing to carry forward
+    localStorage.setItem(LS, old);
+    localStorage.removeItem(LEGACY_LS);
+    legacyMoved = true;
+  }catch(e){ /* storage unavailable - load() starts clean either way */ }
+}
 
 /* ---------------------------- static data --------------------------- */
 /* Realm table. Qi needed for layer n = cost * growth^(n-1).
-   bott lists 1-based layer numbers that are sealed behind a pill.
-   final marks the Foundation threshold: passing it triggers the
-   tribulation instead of a normal layer-up. */
+   `seals` maps 1-based layer numbers to a key of SEALS: the single source
+   of truth for which layers are walled and how they resolve. `condense`
+   marks the realm that supports the Careful/Rushed stance. */
+const SEALS = {
+  plain:       { pill:"qi", odds:0.75, cta:"ATTEMPT BREAKTHROUGH",
+                 line:"A sealed layer. One pill, one roll." },
+  turbid:      { pill:"qi", odds:0.75, cta:"ATTEMPT THE TURBID GATE", maxImpurity:30,
+                 line:"The gate admits only a clear sea." },
+  demon:       { pill:"qi", odds:0.75, cta:"FACE THE HEART DEMON",
+                 bargain:true, bargainBase:30, bargainPerRush:5, bargainShield:1,
+                 line:"It wears your own face, and it has been counting." },
+  tribulation: { pill:"found", odds:0.60, cta:"ATTEMPT FOUNDATION", turnBack:true,
+                 line:"Beyond this is the tribulation. Beyond the tribulation is the road." }
+};
+
 const REALMS = [
-  { name:"Body Tempering",           stage:"First Realm",  cost:20,    growth:2.1, layers:9, years:5,
-    accent:"#5f8f74", bott:[3,6,9] },
-  { name:"Qi Condensation",          stage:"Second Realm", cost:400,   growth:2.6, layers:9, years:25,
-    accent:"#a8823a", bott:[5,9] },
-  { name:"Foundation Establishment", stage:"Third Realm",  cost:20000, growth:1,   layers:1, years:200,
-    accent:"#9c3b2e", bott:[1], final:true }
+  { name:"Body Tempering", stage:"First Realm",  cost:20,    growth:2.1, layers:9, years:5,
+    accent:"#5f8f74", seals:{3:"plain",6:"plain",9:"plain"}, condense:false },
+  { name:"Qi Condensation", stage:"Second Realm", cost:400,  growth:2.6, layers:9, years:25,
+    accent:"#a8823a", seals:{5:"turbid",9:"demon"}, condense:true },
+  { name:"Foundation Establishment", stage:"Third Realm", cost:20000, growth:1, layers:1, years:200,
+    accent:"#9c3b2e", seals:{1:"tribulation"}, condense:false }
 ];
 
 /* Meridian points bought with qi. qps adds passive flow; tap adds qi
@@ -403,10 +515,25 @@ const NODES = [
 const MILESTONES = [5, 11];
 const isMilestone = i => MILESTONES.indexOf(i)!==-1;
 
+/* Alchemy. Each recipe is its own display entry: the furnace rows are
+   generated from this table, so price, effect and realm gate cannot
+   drift away from what the rules actually charge. */
+const IMPURITY_MAX   = 100;  // the ceiling; above nothing can be attempted
+const IMPURITY_WARN  = 75;   // first disclosure point on the way up
+const CLARITY_PURGE  = 30;   // impurity removed by the Pill of Clarity
+const LONGEVITY_YEARS= 10;   // years bought by the Pill of Longevity
+
 const RECIPES = {
-  qiPill:   { herbs:3, qi:500,  dur:8,  give:"qi",     label:"Qi-Gathering Pill" },
-  longPill: { herbs:3, qi:1000, dur:6,  give:"years",  label:"Pill of Longevity" },
-  foundPill:{ herbs:6, qi:5000, dur:15, give:"found",  label:"Foundation Pill" }
+  qiPill:   { herbs:3, qi:500,  dur:8,  give:"qi",      label:"Qi-Gathering Pill",
+              effect:"breaks a sealed layer" },
+  longPill: { herbs:3, qi:1000, dur:6,  give:"years",   label:"Pill of Longevity",
+              grant:LONGEVITY_YEARS, effect:"+"+LONGEVITY_YEARS+" years of life" },
+  clarity:  { herbs:4, qi:1500, dur:10, give:"clarity", label:"Pill of Clarity",
+              purge:CLARITY_PURGE, effect:"-"+CLARITY_PURGE+" impurity",
+              realm:1, lockMsg:"The furnace has no business with a clear sea yet." },
+  foundPill:{ herbs:6, qi:5000, dur:15, give:"found",   label:"Foundation Pill",
+              effect:"the Foundation threshold",
+              realm:2, lockMsg:"You have no business refining such a thing." }
 };
 
 const PERKS = {
@@ -415,7 +542,7 @@ const PERKS = {
   etch:{ name:"Etched Meridian", tiers:[1,4,7],     cost:[20,80,200],
          desc:t=>"Begin each life with "+PERKS.etch.tiers[t]+" meridian points already cleared." },
   hand:{ name:"Karmic Hand",     tiers:[25,60,120], cost:[30,100,250],
-         desc:t=>"+"+PERKS.hand.tiers[t]+"% qi flow, and better odds at every bottleneck." }
+         desc:t=>"+"+PERKS.hand.tiers[t]+"% qi flow, and better odds at every sealed layer." }
 };
 
 /* Realms beyond Foundation: shown faded on endings as a teaser. */
@@ -426,6 +553,23 @@ const GATHER_CD = 10;     // seconds, manual gather
 const GARDEN_CD = 12;     // seconds, auto gather (unlocked Body Tempering layer 5)
 const YEAR_SEC  = 11;     // real seconds per in-game year
 const DEV_SECS  = 60;     // qi deviation penalty length
+
+/* Second Realm: the impurity ledger and the condensing stance. */
+const RUSH_DISCOUNT = 0.70; // fraction of layer cost charged when Rushed
+const RUSH_IMPURITY = 15;   // impurity per rushed condensation
+const FAIL_IMPURITY = 12;   // impurity added by a failed sealed attempt
+const SETTLE_PURGE  = 20;   // impurity removed by Settle
+const SETTLE_CD     = 25;   // seconds, Settle cooldown
+
+/* Tribulation constants. The strike sequence reads these; the prep
+   screen and the modal copy are derived from the same numbers. */
+const TRIB_SHIELD_BASE  = 3;
+const TRIB_BOLTS        = 3;
+const TRIB_DEFY_BOLTS   = 6;
+const TRIB_BOLT_DAMAGE  = 1;
+const TRIB_BOLT_PERIOD  = 1.6;  // seconds between bolts
+const TRIB_WEAVE_COST   = 2;    // herbs per woven shield point
+const TRIB_FAIL_YEARS   = 25;   // toll for a shattered shield
 
 /* ------------------------------ state ------------------------------ */
 /* Builds the state for a newborn life. `keep` is the outgoing life's
@@ -441,6 +585,9 @@ function freshLife(keep){
     years:80 + (keep? PERKS.life.tiers[keep.perks.life-1] || 0 : 0),
     deviation:0,
     furnace:false, garden:false,
+    /* Second Realm ledger. impurity is owned by changeImpurity(); rushed
+       is a counter the heart demon prices itself against. */
+    impurity:0, rushed:0, demonBargained:false, settleCd:0,
     pillsTaken:0, breakthroughs:0, defianceSeen:false,
     closed:null,        // ending type, set once when the life resolves
     closedLife:null,    // life number, captured at resolution
@@ -457,12 +604,12 @@ function defaultState(){
     perks:{life:0,etch:0,hand:0},
     tally:{death:0,ascension:0,defiance:0,refusal:0},
     titles:[],
-    opts:{auto:true, sound:true, big:false},
+    opts:{auto:true, sound:true, big:false, condense:"careful"},
     run:freshLife(null)
   };
 }
 let S = defaultState();
-let ui = { modal:null, screen:"play", nodeEls:[], brewEls:[], flashT:0,
+let ui = { modal:null, screen:"play", nodeEls:[], brewEls:[], condenseEls:[],
            modalLocked:false,           /* true while a mandatory dialog (R4) is up */
            trib:null, tribRun:null };
 
@@ -470,8 +617,14 @@ let ui = { modal:null, screen:"play", nodeEls:[], brewEls:[], flashT:0,
 function save(){
   try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){/* file:// or private mode */}
 }
+/* R5 helpers. Timers and counters share one shape: finite, floored, and
+   never used raw no matter what the save file claimed. */
+function num(v, d){ return (typeof v==="number" && isFinite(v)) ? v : d; }
+function intNum(v, d){ return (typeof v==="number" && isFinite(v) && v>=0) ? Math.floor(v) : d; }
+
 /* R5: every field read back from localStorage is validated or repaired. */
 function load(){
+  migrateLegacySave();
   let raw=null;
   try{ raw = localStorage.getItem(LS); }catch(e){ return; }
   if(!raw) return;
@@ -495,6 +648,24 @@ function load(){
              || typeof b.t!=="number" || !isFinite(b.t) || b.t<0)){
       S.run.brew = null;
     }
+    // Impurity must be a finite number inside its legal band. A corrupt
+    // 1e9 would otherwise lock every Second Realm gate permanently.
+    S.run.impurity = intNum(S.run.impurity, 0) > IMPURITY_MAX
+                   ? IMPURITY_MAX : intNum(S.run.impurity, 0);
+    S.run.rushed         = intNum(S.run.rushed, 0);
+    S.run.demonBargained = !!S.run.demonBargained;
+    // A clock or timer that is not a finite number is repaired, not used.
+    // A corrupt year clock falls back to a newborn's eighty years rather
+    // than an instant death on boot.
+    S.run.years     = num(S.run.years, 80);
+    S.run.deviation = Math.max(0, num(S.run.deviation, 0));
+    S.run.gatherCd  = Math.max(0, num(S.run.gatherCd, 0));
+    S.run.gardenT   = Math.max(0, num(S.run.gardenT, 0));
+    S.run.settleCd  = Math.max(0, num(S.run.settleCd, 0));
+    S.run.herbs     = intNum(S.run.herbs, 0);
+    S.run.qi        = Math.max(0, num(S.run.qi, 0));
+    // The condensing stance is an enum with exactly two legal values.
+    if(S.opts.condense!=="careful" && S.opts.condense!=="rushed") S.opts.condense="careful";
     // Older saves stored ending *titles* here; keep only valid badges.
     S.titles = (Array.isArray(d.titles)? d.titles : []).filter(t=>BADGES.indexOf(t)!==-1);
   }catch(e){ /* corrupted save - start clean */ }
@@ -517,9 +688,27 @@ const fmtY = y => (!isFinite(y) ? "inf"
 
 /* ------------------------------ derived ---------------------------- */
 function R(){ return REALMS[S.run.realm]; }
-function layerCost(){ const r=R(); return r.cost*Math.pow(r.growth, S.run.layer-1); }
-function isBott(){ return R().bott.indexOf(S.run.layer) !== -1; }
-function neededPill(){ return R().final ? "found" : "qi"; }
+function sealKind(){ const s=R().seals; return s ? (s[S.run.layer]||null) : null; }
+function sealDef(){ const k=sealKind(); return k ? SEALS[k] : null; }
+function isBott(){ return !!sealDef(); }
+function neededPill(){ const d=sealDef(); return d ? d.pill : null; }
+function isFinal(){ return sealKind()==="tribulation"; }
+/* Short name for the bar and the requirement line, so the player is told
+   which of the three kinds of wall they are standing in front of. */
+function sealLabel(){
+  const k=sealKind();
+  if(k==="turbid") return "turbid gate";
+  if(k==="demon") return "heart demon";
+  if(k==="tribulation") return "foundation gate";
+  return k ? "bottleneck" : "";
+}
+/* The impurity ceiling is a hard lock, not a soft penalty: when it binds,
+   Attempt is disabled and the reason is printed. One predicate, so the
+   bar, the gate modal and attempt() can never disagree. */
+function sealBlocked(){
+  const d=sealDef();
+  return !!(d && d.maxImpurity!==undefined && S.run.impurity > d.maxImpurity);
+}
 
 function nodeQps(){ let s=0; for(let i=0;i<12;i++) if(S.run.nodes[i]) s+=NODES[i].qps; return s; }
 function tapPoints(){ let s=0; for(let i=0;i<12;i++) if(S.run.nodes[i]&&NODES[i].tap) s+=NODES[i].tap; return s; }
@@ -537,12 +726,47 @@ function qps(){
   return (base + nodeQps()) * (1+bonus()) * handMult() * (deviationActive()?0.5:1);
 }
 function tapGain(){ return (1+tapPoints())*(1+bonus())*handMult() + qps()*0.10*(S.run.realm+1); }
-/* Success odds: bottlenecks are riskier, the Foundation gate riskier
-   still; the Karmic Hand perk shaves 5 points off the risk per tier. */
+
+/* R2: the SINGLE owner of the layer cost. The condensing stance is applied
+   here and nowhere else, so the progress bar, the gate modal, attempt()
+   and spendAndAdvance() all read one number and can never disagree about
+   what a layer is worth. */
+function layerCost(){
+  const r = R();
+  const base = r.cost*Math.pow(r.growth, S.run.layer-1);
+  return (r.condense && S.opts.condense==="rushed") ? base*RUSH_DISCOUNT : base;
+}
+
+/* Impurity costs one odds point per four points of murk, capped at 25, and
+   only ever means anything inside the Second Realm. The realm guard is
+   deliberate belt-and-braces: the meter is cleared on exit, but a repaired
+   save must never be able to quietly nerf the Foundation gate. */
+function impurityPenalty(){
+  if(S.run.realm!==1) return 0;
+  return Math.min(25, Math.floor(S.run.impurity/4));
+}
+/* Success odds: each sealed layer carries its own base odds from SEALS,
+   the murk in the water shaves points off, and the Karmic Hand perk
+   adds five back per tier. */
 function odds(){
-  let o = isBott() ? 0.75 : 1;
-  if(R().final) o = 0.60;
-  return Math.min(0.98, o + 0.05*S.perks.hand);
+  const d = sealDef();
+  if(!d) return 1;   // guard: odds are only meaningful at a wall
+  return Math.max(0.25, Math.min(0.98, d.odds - impurityPenalty()/100 + 0.05*S.perks.hand));
+}
+
+/* Plain-language reading of the meter. The number is never the only thing
+   a player is shown (R7). */
+function impurityWords(){
+  if(S.run.impurity>=IMPURITY_MAX) return "at the ceiling - no attempt will pass";
+  const p = impurityPenalty();
+  if(p===0) return "clear - no odds penalty";
+  return "odds -"+p+" points";
+}
+function impurityHint(){
+  let s = impurityWords();
+  if(S.run.nodes.every(Boolean)) s += " · vessel complete, gains halved";
+  if(sealBlocked()) s += " · gate locked";
+  return s;
 }
 
 /* ------------------------------ actions ---------------------------- */
@@ -575,10 +799,71 @@ function gather(){
   S.run.herbs++; S.run.gatherCd = GATHER_CD;
   fx.blip(440,0.06,"sine",0.05);
 }
+
+/* --------------------------- impurity ledger ----------------------- */
+/* R2: the SINGLE owner of the impurity ledger. Callers state a delta; the
+   vessel-completeness discount and the band clamp live here and nowhere
+   else, so no two sources can disagree about the result. Impurity is a
+   Second Realm ledger - this function owns that rule too, so a caller
+   that states the intent blindly still cannot stain another realm. */
+function changeImpurity(delta){
+  if(S.run.realm!==1 || delta===0) return 0;
+  let d = delta;
+  // A whole vessel holds the murk better. Applied to gains only.
+  if(d>0 && S.run.nodes.every(Boolean)) d *= 0.5;
+  const before = S.run.impurity;
+  S.run.impurity = Math.max(0, Math.min(IMPURITY_MAX, before+d));
+  const now = S.run.impurity;
+  // Disclosure at the two thresholds, so the meter is never a surprise.
+  if(before<IMPURITY_WARN && now>=IMPURITY_WARN){
+    log("The sea thickens. Condensation will start to hurt.", "bad");
+    toast("Impurity rising - "+Math.round(now)+" / "+IMPURITY_MAX+".");
+  }
+  if(before<IMPURITY_MAX && now>=IMPURITY_MAX){
+    log("Impurity at the ceiling. The sea will take no more breath.", "bad");
+    toast("Impurity at maximum - settle it before you attempt.");
+  }
+  return now-before;
+}
+
+/* Settle: the free, always-available sink of the Second Realm. No herbs,
+   no qi and - by design - no modal, because the frame loop only ticks
+   while ui.screen is "play" (R3): anything priced as a wait must not be
+   a dialog or it would be free. */
+function canSettle(){
+  if(S.run.realm!==1) return "Settling is a Second Realm art.";
+  if(S.run.impurity<=0) return "The sea is already clear.";
+  if(S.run.settleCd>0) return "Still sitting with it ("+Math.ceil(S.run.settleCd)+"s).";
+  return null;
+}
+function settle(){
+  if(ui.screen!=="play") return;
+  const why = canSettle();
+  if(why){ toast(why); return; }
+  const dropped = changeImpurity(-SETTLE_PURGE);
+  S.run.settleCd = SETTLE_CD;
+  log("You sit with the murk and let it fall. -"+Math.round(dropped)+" impurity.", "hi");
+  fx.blip(420,0.09,"sine",0.05);
+  save();
+}
+
+/* The condensing stance. A standing preference, not a per-life one: the
+   player sets it once and lives with the consequence. */
+function setCondense(mode){
+  if(mode!=="careful" && mode!=="rushed") return;
+  if(R().condense===false){ toast("There is no shortcut in this realm."); return; }
+  if(mode===S.opts.condense) return;
+  S.opts.condense = mode;
+  log(mode==="rushed" ? "You take the short way. The layers will come fast and dirty."
+                      : "You take the long way. Nothing enters the water but breath.", "hi");
+  fx.blip(mode==="rushed"?360:560,0.08,"sine",0.05);
+  save();
+}
+
 function canBrew(key){
   const r = RECIPES[key];
   if(S.run.brew) return "The furnace is already burning.";
-  if(key==="foundPill" && S.run.realm<2) return "You have no business refining such a thing.";
+  if(r.realm!==undefined && S.run.realm<r.realm) return r.lockMsg;
   if(S.run.herbs < r.herbs) return "Not enough herbs ("+S.run.herbs+"/"+r.herbs+").";
   if(S.run.qi < r.qi) return "Not enough qi ("+fmt(S.run.qi)+"/"+fmt(r.qi)+").";
   return null;
@@ -598,7 +883,13 @@ function finishBrew(){
   S.run.brew = null;
   if(r.give==="qi"){ S.run.pills.qi++; log("Qi-Gathering Pill refined. It hums in the palm.", "hi"); }
   if(r.give==="found"){ S.run.pills.found++; log("A Foundation Pill. Heavy as a stone, warm as blood.", "hi"); }
-  if(r.give==="years"){ S.run.years+=10; log("Ten years, bought and swallowed.", "hi"); }
+  if(r.give==="years"){ grantYears(r.grant); log("Years bought and swallowed: +"+r.grant+".", "hi"); }
+  // The Pill of Clarity is consumed on refinement like the Longevity pill,
+  // so the ledger needs no second pill counter (R6).
+  if(r.give==="clarity"){
+    const cleared = changeImpurity(-r.purge);
+    log("Cold water down the throat. The murk lifts by "+Math.round(cleared)+".", "hi");
+  }
   S.run.pillsTaken++;
   fx.blip(880,0.12,"sine",0.06);
   ceremony(0.4);
@@ -612,21 +903,41 @@ function advance(){
 }
 /* R2: the SINGLE owner of the qi deduction for a layer-up. It computes
    the cost itself and re-validates affordability, so callers (advance,
-   attempt, auto-advance) must never deduct qi beforehand. */
+   attempt, auto-advance, bargainDemon) must never deduct qi beforehand. */
 function spendAndAdvance(){
   const cost = layerCost();
   if(S.run.qi < cost) return;
   S.run.qi -= cost;
   S.run.breakthroughs++;
   const r = R();
+  const wasSecondRealm = (S.run.realm===1);
+  const crossedRealm   = (S.run.layer >= r.layers);
   grantYears(r.years);
-  if(S.run.layer >= r.layers){
+
+  // A rushed condensation buys speed with impurity, and the debt compounds:
+  // the heart demon prices itself against how fast the player has already
+  // run. Charged to the realm that produced it, before the realm-up clears
+  // the ledger - otherwise the last condensation of the Second Realm would
+  // leave a stain behind the door it just closed.
+  if(wasSecondRealm && !crossedRealm && S.opts.condense==="rushed"){
+    S.run.rushed++;
+    changeImpurity(RUSH_IMPURITY);
+  }
+
+  if(crossedRealm){
+    // Leaving the Second Realm leaves the murk behind. Cleared through the
+    // owner, before the realm counter moves, so the guard above still sees
+    // the realm that owns the debt.
+    if(wasSecondRealm && S.run.impurity>0){
+      changeImpurity(-IMPURITY_MAX);
+      log("The Second Realm closes behind you. What was in the water stays in it.", "hi");
+    }
     S.run.realm++; S.run.layer = 1;
     if(S.run.realm>=REALMS.length) return; // safety
     log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
         "). +"+r.years+" years.", "hi");
     ceremony(1);
-    if(REALMS[S.run.realm].final) log("The Foundation threshold. One pill, and then Heaven speaks.", "hi");
+    if(isFinal()) log("The Foundation threshold. One pill, and then Heaven speaks.", "hi");
   } else {
     S.run.layer++;
     log(R().name+" layer "+S.run.layer+". +"+r.years+" years.", "hi");
@@ -645,41 +956,118 @@ function spendAndAdvance(){
 }
 function grantYears(y){ S.run.years += y; }
 
-/* ------------------------- breakthrough modal ---------------------- */
+/* R2: the SINGLE owner of discrete year spends - penalties and bargains.
+   Re-validates affordability and refuses rather than going negative. The
+   per-frame life clock in frame() is a tick, not a spend, and stays its
+   own line by design. */
+function spendYears(n){
+  if(!(n>0)) return false;
+  if(S.run.years < n) return false;
+  S.run.years -= n;
+  return true;
+}
+
+/* ------------------------- sealed-layer modal ---------------------- */
+/* What the heart demon will charge. Greed raises the price: the more the
+   player has already run, the more the demon has been counting. */
+function bargainCost(){
+  const d = sealDef();
+  return (d && d.bargain) ? d.bargainBase + d.bargainPerRush*S.run.rushed : 0;
+}
+function bargainDemon(){
+  const d = sealDef();
+  if(ui.screen!=="modal" || !d || !d.bargain) return;
+  const cost = bargainCost();
+  // The price is paid in years; the layer then resolves through the
+  // existing owner. A second path to a layer-up would be a second source
+  // of truth for what a layer-up costs (R2).
+  if(!spendYears(cost)){ toast("The demon does not accept promises. You have "+fmtY(S.run.years)+" years."); return; }
+  S.run.demonBargained = true;
+  log("You give it "+cost+" years. It folds into your shadow and walks with you.", "bad");
+  closeModal();          // the demon dialog is dismissible, not locked (R3/R4)
+  spendAndAdvance();
+  save();
+}
+
 function openBreakthrough(){
-  const r=R(), cost=layerCost(), need=neededPill();
+  const d = sealDef(); if(!d) return;
+  const r=R(), kind=sealKind(), cost=layerCost(), need=d.pill;
   const have = S.run.pills[need];
   const pillName = need==="found" ? "Foundation Pill" : "Qi-Gathering Pill";
+  const blocked = sealBlocked();
+  const yrs = bargainCost();
   ui.screen = "modal";
+
   const body =
     "<p><b>"+r.name+" layer "+S.run.layer+"</b> will not yield without a key.</p>"+
-    "<ul><li>Qi: <span class='big-num'>"+fmt(S.run.qi)+"</span> / "+fmt(cost)+" "+(S.run.qi>=cost?'<span class=ok>yes</span>':'<span class=warn>no</span>')+"</li>"+
-    "<li>"+pillName+": "+(have>0? "<span class=ok>yes - have "+have+"</span>" : "<span class=warn>none - brew one</span>")+"</li>"+
-    "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b></li></ul>"+
-    "<p class='warn'>On failure: the pill is consumed, the qi scatters, and your flow halts for "+DEV_SECS+"s. Nothing already gained is lost.</p>"+
-    (R().final ? "<p class='quote'>Beyond this is the tribulation. Beyond the tribulation is the road.</p>"+
-                 "<p class='warn'>Turning back is a real choice, and a final one: this life ends here as <b>Refusal</b>.</p>" : "");
-  const actions = [
-    // Attempt is gated on BOTH pills and qi.
-    { label:"Attempt", cls:"accent", disabled:(have<1 || S.run.qi<cost), fn:()=>{ closeModal(); attempt(true); } },
-    { label:"Not yet", cls:"ghost", fn:closeModal }
-  ];
+    "<ul>"+
+      "<li>Qi: <span class='big-num'>"+fmt(S.run.qi)+"</span> / "+fmt(cost)+" "+
+        (S.run.qi>=cost?'<span class=ok>yes</span>':'<span class=warn>no</span>')+"</li>"+
+      "<li>"+pillName+": "+(have>0? "<span class=ok>yes - have "+have+"</span>" : "<span class=warn>none - brew one</span>")+"</li>"+
+      (S.run.realm===1
+        ? "<li>Impurity: <b>"+Math.round(S.run.impurity)+"</b> / "+IMPURITY_MAX+
+          " <span style='color:var(--ink-faint)'>("+impurityWords()+")</span></li>"
+        : "")+
+      "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b>"+
+        (impurityPenalty()? " <span class='warn'>("+impurityPenalty()+" lost to impurity)</span>" : "")+
+      "</li>"+
+    "</ul>"+
+    "<p class='quote'>"+d.line+"</p>"+
+    (d.maxImpurity!==undefined
+      ? "<p class='"+(blocked?"warn":"ok")+"'>This gate admits only a sea at or below <b>"+
+        d.maxImpurity+"</b> impurity. "+(blocked?"Yours stands at "+Math.round(S.run.impurity)+". Settle it.":"Yours passes.")+"</p>"
+      : "")+
+    (d.bargain
+      ? "<p>Or <b>give it years</b>: <b>"+yrs+"</b>. Certain passage. No pill, no roll."+
+        (S.run.rushed? " It has been counting: "+S.run.rushed+" rushed condensation"+(S.run.rushed===1?"":"s")+"." : "")+
+        "</p>"+
+        (S.run.years<yrs
+          ? "<p class='warn'>You have "+fmtY(S.run.years)+" years. The demon does not accept promises.</p>"
+          : "")+
+        "<p class='quote'>What it takes, it will carry to the tribulation with you.</p>"
+      : "")+
+    "<p class='warn'>On failure: the pill is consumed, the qi scatters, and your flow halts for "+DEV_SECS+"s."+
+      (S.run.realm===1? " The murk in the water thickens." : "")+" Nothing already gained is lost.</p>"+
+    (d.turnBack
+      ? "<p class='warn'>Turning back is a real choice, and a final one: this life ends here as <b>Refusal</b>.</p>"
+      : "");
+
+  const actions = [];
+  // Bargain sits first: it is the option that only exists here.
+  if(d.bargain){
+    actions.push({ label:"Give it "+yrs+" years", cls:"ghost", disabled:S.run.years<yrs,
+      tip: S.run.years<yrs ? "You have "+fmtY(S.run.years)+" years." : "Certain passage for "+yrs+" years.",
+      fn:bargainDemon });
+  }
+  // Attempt is gated on pills, qi and - where the seal has one - the ceiling.
+  actions.push({ label:d.cta, cls:"accent",
+    disabled:(have<1 || S.run.qi<cost || blocked),
+    tip: blocked ? "The sea must be at or below "+d.maxImpurity+" impurity."
+       : (have<1 ? "You need a "+pillName+"." : ""),
+    fn:()=>{ closeModal(); attempt(true); } });
+  actions.push({ label:"Not yet", cls:"ghost", fn:closeModal });
   // The Foundation threshold is the one door you can walk away from.
-  if(R().final){
+  if(d.turnBack){
     actions.push({ label:"Turn back - end this life here", cls:"ghost",
       fn:()=>{ log("You set the pill down on the ledge, and sit.", "hi");
                closeModal(); endRun("refusal"); } });
   }
-  modal("Breakthrough", "The Sealed Gate", body, actions);
+  modal(kind==="demon"?"Heart Demon":"Breakthrough",
+        kind==="demon"?"The Second Wall":(kind==="turbid"?"The Turbid Gate":"The Sealed Gate"),
+        body, actions);
 }
 function attempt(fromModal){
-  const cost = layerCost(), need = neededPill();
+  const d = sealDef(); if(!d) return;
+  const cost = layerCost(), need = d.pill;
+  // The owner re-validates every gate itself (R2): the dialog that drew
+  // this button may have gone stale in the time it was on screen.
   if(S.run.qi < cost || S.run.pills[need] < 1) return;
+  if(d.maxImpurity!==undefined && S.run.impurity > d.maxImpurity) return;
   // The pill is consumed up front; qi is only deducted here on the
   // Foundation path and on failure (R2 - spendAndAdvance owns the rest).
   S.run.pills[need]--;
   if(Math.random() < odds()){
-    if(R().final){
+    if(isFinal()){
       S.run.qi -= cost;      // the Foundation toll, paid once
       startTribulation(); return;
     }
@@ -687,6 +1075,8 @@ function attempt(fromModal){
   } else {
     S.run.qi -= cost;        // failure: qi scatters (single deduction)
     S.run.deviation = DEV_SECS;
+    // Impurity accrues only in the Second Realm; changeImpurity owns that.
+    changeImpurity(FAIL_IMPURITY);
     log("Qi deviation. The channel burns; the breath stutters.", "bad");
     fx.thud();
     toast("Qi Deviation - half flow for "+DEV_SECS+"s.");
@@ -699,52 +1089,76 @@ function startTribulation(){
   ui.screen = "trib-prep";
   renderTribPrep();
 }
-function tribState(defy){
-  return { bolts: defy?6:3, dmgPerBolt:1, shield:3, extra:0 };
+/* Only the woven shield is state. The pool itself is owned by
+   shieldPool(), so prep and strike can never count it differently. */
+function tribState(){ return { extra:0 }; }
+/* R2: the SINGLE owner of the tribulation shield pool. Base, woven herbs
+   and anything bargained for are summed here, once, for both readers. */
+function shieldPool(extra){
+  return TRIB_SHIELD_BASE + (extra||0) +
+         (S.run.demonBargained ? SEALS.demon.bargainShield : 0);
 }
 /* Prep screen: each thunderbolt strips 1 shield point; herbs can be
    woven into extra shield before the first bolt fires. */
 function renderTribPrep(){
-  const t = ui.trib || tribState(false);
+  const t = ui.trib || tribState();
   ui.trib = t;
-  const total = t.bolts*t.dmgPerBolt;
-  const shield = t.shield + t.extra;
+  const total = TRIB_BOLTS*TRIB_BOLT_DAMAGE;
+  const defyTotal = TRIB_DEFY_BOLTS*TRIB_BOLT_DAMAGE;
+  const shield = shieldPool(t.extra);
+  const companion = S.run.demonBargained;
   modal("Heavenly Tribulation", "Nine Thunders",
     "<p>The sky over the cave turns the colour of an old bruise. Three bolts. Then, if you defy it, three more.</p>"+
+    (companion ? "<p class='ok'>The thing you bought with years stands at your shoulder. It will take a bolt for you.</p>" : "")+
     "<ul>"+
-    "<li>Your shield pool: <b>"+shield+"</b> (3 base"+(t.extra?", +"+t.extra+" woven from herbs":"")+")</li>"+
-    "<li>Incoming: <b>"+total+"</b></li>"+
-    "<li class='"+(shield>=total?"ok":"warn")+"'>"+(shield>=total?"You will stand.":"You will not stand.")+"</li>"+
+      "<li>Your shield pool: <b>"+shield+"</b> ("+TRIB_SHIELD_BASE+" base"+
+        (companion?", +"+SEALS.demon.bargainShield+" for what you bargained":"")+
+        (t.extra?", +"+t.extra+" woven from herbs":"")+")</li>"+
+      "<li>Incoming: <b>"+total+"</b> (or <b>"+defyTotal+"</b> if you defy)</li>"+
+      "<li class='"+(shield>=total?"ok":"warn")+"'>"+(shield>=total?"You will stand.":"You will not stand.")+"</li>"+
     "</ul>"+
-    "<p>Weave <b>+1 shield</b> for 2 herbs. You have <b>"+S.run.herbs+"</b>.</p>"+
+    "<p>Weave <b>+1 shield</b> for "+TRIB_WEAVE_COST+" herbs. You have <b>"+S.run.herbs+"</b>.</p>"+
     "<p class='quote'>Defiance doubles the thunder, and doubles what they will say about you.</p>",
     [
-      { label:"Weave shield (2 herbs)", cls:"ghost", disabled:S.run.herbs<2,
-        fn:()=>{ S.run.herbs-=2; t.extra++; fx.blip(500,.07,"sine",.05); renderTribPrep(); } },
-      { label:"Endure the three", cls:"accent", fn:()=>runTrib(false) },
-      { label:"DEFY HEAVEN (6 bolts)", cls:"", fn:()=>runTrib(true) }
+      { label:"Weave shield ("+TRIB_WEAVE_COST+" herbs)", cls:"ghost", disabled:S.run.herbs<TRIB_WEAVE_COST,
+        tip: S.run.herbs<TRIB_WEAVE_COST ? "One point of shield costs "+TRIB_WEAVE_COST+" herbs." : "One more point of shield.",
+        fn:()=>{ S.run.herbs-=TRIB_WEAVE_COST; t.extra++; fx.blip(500,.07,"sine",.05); renderTribPrep(); } },
+      { label:"Endure the three", cls:"accent",
+        tip: shield>=total ? "Three bolts, and "+(shield-total)+" to spare." : "Three bolts against "+shield+" shield.",
+        fn:()=>runTrib(false) },
+      // Defiance stays available at any shield total - a bad bet is still a
+      // bet, and locking it out would make the choice costless. The tip
+      // states the shortfall instead of hiding it (R7).
+      { label:"DEFY HEAVEN ("+TRIB_DEFY_BOLTS+" bolts)", cls:"",
+        tip: shield<defyTotal ? "Six bolts, and you hold "+shield+". This will not hold."
+                              : "Six bolts, and "+(shield-defyTotal)+" to spare.",
+        fn:()=>runTrib(true) }
     ]);
 }
 function runTrib(defy){
   closeModal();
   ui.screen="trib-run";
-  const t = { bolts:defy?6:3, shield:3+ (ui.trib?ui.trib.extra:0), fired:0, timer:0, defy };
+  const t = { bolts: defy?TRIB_DEFY_BOLTS:TRIB_BOLTS,
+              shield: shieldPool(ui.trib?ui.trib.extra:0),
+              fired:0, timer:0, defy };
   ui.tribRun = t;
   log(defy?"You stand in the open and look up.":"You kneel, and wait for the first bolt.", "hi");
   modal(defy?"Defiance":"The Tribulation", "Judgement",
     "<p>Lightning gathers. Each bolt takes one point from your shield pool.</p>"+
     "<p>Bolts: <b id='tbFired'>0</b> / "+t.bolts+" &nbsp;·&nbsp; Shield: <b id='tbShield'>"+t.shield+"</b></p>"+
+    (S.run.demonBargained? "<p class='quote'>Your companion does not flinch. That is somehow worse.</p>" : "")+
     "<p class='quote'>It is not a test of reflexes. It is a test of preparation.</p>","");
 }
-/* One bolt every 1.6s, driven by the main loop while screen is trib-run.
-   The DOM fields are written directly because the modal is off the hot
-   render path and lives only for the duration of the strike sequence. */
+/* One bolt every TRIB_BOLT_PERIOD seconds, driven by the main loop while
+   screen is trib-run. The DOM fields are written directly because the
+   modal is off the hot render path and lives only for the duration of
+   the strike sequence. */
 function tickTrib(dt){
   const t = ui.tribRun; if(!t) return;
   t.timer += dt;
-  if(t.timer >= 1.6){
+  if(t.timer >= TRIB_BOLT_PERIOD){
     t.timer = 0; t.fired++;
-    t.shield -= 1;
+    t.shield -= TRIB_BOLT_DAMAGE;
     fx.flash(); fx.thud();
     const f=$("tbFired"), s=$("tbShield");
     if(f) f.textContent = t.fired;
@@ -762,10 +1176,14 @@ function finishTrib(t){
 function failTrib(t){
   closeModal();
   ui.trib = null;   // a failed attempt keeps neither its shield nor its debt
-  // Floor the penalty at 1 year so the "you may try again" toast is true.
-  S.run.years = Math.max(1, S.run.years - 25);
-  log("The shield shatters. You wake in rubble, twenty-five years poorer.", "bad");
-  toast("Tribulation failed - you may try again. -25 years.");
+  // The toll is whatever the player can actually pay, floored so the run
+  // is never killed outright - which keeps the "you may try again" toast
+  // true (R7).
+  const toll = Math.min(TRIB_FAIL_YEARS, Math.max(0, S.run.years-1));
+  spendYears(toll);
+  log(toll>0 ? "The shield shatters. You wake in rubble, "+toll+" years poorer."
+             : "The shield shatters. You wake in rubble with nothing left to pay.", "bad");
+  toast("Tribulation failed - you may try again."+(toll>0? " -"+toll+" years." : ""));
   ui.screen="play";
   save();
 }
@@ -814,7 +1232,7 @@ function showEnding(type){
     "<p><b>"+record.prose+"</b></p>"+
     "<p>Karma gained: <span class='big-num'>"+e.karma+"</span> &nbsp;·&nbsp; lives lived: "+lifeNo+"</p>"+
     "<p style='font-size:.85em;color:var(--ink-faint)'>What remains beyond this demo: "+teasers+"</p>"+
-    "<p style='font-size:.85em;color:var(--ink-faint)'>This prototype stops here. Realms, sects, artifacts, paths, disciples and offline growth are not built yet.</p>",
+    "<p style='font-size:.85em;color:var(--ink-faint)'>This build stops here. Realms past Foundation, sects, artifacts, paths, disciples and offline growth are not built yet.</p>",
     [ { label:"Continue to the wheel", cls:"accent", fn:openRebirth } ], true);
 }
 
@@ -823,13 +1241,16 @@ const NAME_POOL=["the Unhurried","Half a Saint","the Quick-Handed","She Who Wait
 
 function buildRecord(type, lifeNo){
   const r = S.run;
-  const layerTxt = r.realm===0 ? "Body Tempering layer "+r.layer
+  const layerTxt = r.realm===REALMS.length-1 ? "the Foundation threshold"
                  : REALMS[r.realm].name+" layer "+r.layer;
   const bits = [];
   bits.push("She reached "+layerTxt+".");
   if(r.pillsTaken) bits.push("She refined "+r.pillsTaken+" pill"+(r.pillsTaken===1?"":"s")+" and did not once apologise for it.");
   else bits.push("She never once lit the furnace.");
   if(r.deviation>0 || r.breakthroughs<3) bits.push("The bottlenecks taught her slower than she wanted.");
+  if(r.rushed) bits.push("She ran the Second Realm fast - "+r.rushed+" rushed condensation"+
+    (r.rushed===1?"":"s")+", and the water kept the receipts.");
+  if(r.demonBargained) bits.push("Something she bought with years walked onto the tribulation ground with her.");
   if(type==="death") bits.push("Unused years: "+fmtY(r.years<0?0:r.years)+".");
   if(type==="refusal") bits.push("She sat on the threshold until the mountain wore flat.");
   const name = NAME_POOL[(lifeNo-1)%NAME_POOL.length];
@@ -878,7 +1299,8 @@ function newLife(){
 /* ------------------------------- modal ----------------------------- */
 /* `locked` marks a mandatory dialog (R4): closeModal() refuses to
    dismiss it unless called with force from an internal transition,
-   and the Escape handler skips locked modals. */
+   and the Escape handler skips locked modals. An action may carry a
+   `tip`, which is how a disabled button says why (R7). */
 function modal(title, sub, body, actions, locked){
   ui.modal = true;
   ui.modalLocked = !!locked;
@@ -890,6 +1312,7 @@ function modal(title, sub, body, actions, locked){
     const b=document.createElement("button");
     b.textContent=a.label; if(a.cls) b.className=a.cls;
     b.disabled=!!a.disabled;
+    if(a.tip) b.title=a.tip;
     b.addEventListener("click", a.fn);
     box.appendChild(b);
   });
@@ -980,12 +1403,35 @@ function buildNodes(){
                      dis:null});
   });
 }
-// Cache the brew buttons once instead of querying every frame (R8).
-function buildBrewUI(){
-  ui.brewEls = Array.prototype.map.call(document.querySelectorAll("[data-brew]"), b=>({
-    btn:b, row:b.closest(".recipe"), key:b.getAttribute("data-brew"),
-    dis:null, lock:null
-  }));
+/* The furnace rows are generated from RECIPES, so the price, the stated
+   effect and the realm gate have exactly one definition (R6). The old
+   hardcoded rows duplicated all three in markup. */
+function buildFurnaceUI(){
+  const list=$("recipeList"); list.innerHTML=""; ui.brewEls=[];
+  Object.keys(RECIPES).forEach(key=>{
+    const rc=RECIPES[key];
+    const row=document.createElement("div"); row.className="recipe";
+    const meta=document.createElement("div");
+    const name=document.createElement("b"); name.textContent=rc.label;
+    const sub=document.createElement("div"); sub.className="meta";
+    sub.textContent = rc.herbs+" herbs · "+fmt(rc.qi)+" qi · "+rc.dur+"s — "+rc.effect;
+    meta.appendChild(name); meta.appendChild(sub);
+    const b=document.createElement("button");
+    b.className="mini"; b.textContent="Brew";
+    b.addEventListener("click",()=>brew(key));
+    row.appendChild(meta); row.appendChild(b);
+    list.appendChild(row);
+    ui.brewEls.push({btn:b, row:row, key:key, dis:null});
+  });
+}
+/* Cache the condensing pair once. Labels are written from the constants
+   so the printed cost can never drift from the charged cost. */
+function buildCondenseUI(){
+  ui.condenseEls = Array.prototype.map.call(document.querySelectorAll("[data-condense]"), b=>{
+    const mode=b.dataset.condense;
+    b.textContent = mode==="rushed" ? "Rushed · +"+RUSH_IMPURITY+" impurity" : "Careful";
+    return { btn:b, mode:mode };
+  });
 }
 
 function render(){
@@ -996,7 +1442,7 @@ function render(){
   setProp($("scene"), "className", r.realm===0? "" : (r.realm===1? "r1":"r2"));
 
   setHTML($("realmName"), R_.name+" <small>"+R_.stage+"</small>");
-  setText($("layerText"), R_.final ? "threshold" : ("layer "+r.layer+" / "+r.layers));
+  setText($("layerText"), isFinal() ? "threshold" : ("layer "+r.layer+" / "+r.layers));
   setText($("yearsText"), fmtY(Math.max(0,r.years)));
   $("lifespan").classList.toggle("low", r.years<20);
 
@@ -1011,13 +1457,17 @@ function render(){
   setStyle($("barFill"), "width", pct+"%");
   $("barOuter").classList.toggle("sealed", isBott());
   setText($("barNow"), "qi "+fmt(r.qi));
-  setText($("barNeed"), isBott() ? "bottleneck · need "+fmt(cost) : "need "+fmt(cost));
+  const sl = sealLabel();
+  setText($("barNeed"), sl ? (sl+" · need "+fmt(cost)) : "need "+fmt(cost));
 
-  const need = neededPill();
-  const pillName = need==="found"?"Foundation Pill":"Qi-Gathering Pill";
+  const d = sealDef();
+  const pillName = (d && d.pill==="found") ? "Foundation Pill" : "Qi-Gathering Pill";
   let req = "";
-  if(isBott() && r.pills[need]<1) req = "SEALED - requires "+pillName+" ("+r.pills[need]+"/1)";
-  else if(isBott()) req = "Ready to attempt - "+Math.round(odds()*100)+"% odds";
+  if(d){
+    if(sealBlocked()) req = "SEALED - the sea must be at or below "+d.maxImpurity+" impurity ("+Math.round(r.impurity)+")";
+    else if(r.pills[d.pill]<1) req = "SEALED - requires "+pillName+" ("+r.pills[d.pill]+"/1)";
+    else req = "Ready to attempt - "+Math.round(odds()*100)+"% odds";
+  }
   if(deviationActive()) req += " · Qi Deviation "+Math.ceil(r.deviation)+"s";
   setText($("reqLine"), req);
 
@@ -1025,10 +1475,50 @@ function render(){
   const mainBtn=$("mainBtn");
   mainBtn.disabled = !ready || ui.screen!=="play";
   mainBtn.classList.toggle("ready", ready && ui.screen==="play");
-  setText(mainBtn, isBott() ? (R_.final?"ATTEMPT FOUNDATION":"ATTEMPT BREAKTHROUGH") : "ADVANCE LAYER");
+  setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
 
   $("breathBtn").disabled = ui.screen!=="play";
   $("autoChk").checked = S.opts.auto;
+
+  /* ---- Second Realm ledger. Hidden outside Qi Condensation, so on the
+     other two realms it is not a control that cannot act (R7). ---- */
+  const second = (r.realm===1);
+  setProp($("impurityWrap"), "hidden", !second);
+  if(second){
+    const ipct = Math.max(0, Math.min(100, r.impurity/IMPURITY_MAX*100));
+    setStyle($("impurityFill"), "width", ipct+"%");
+    setText($("impurityNow"), "impurity "+Math.round(r.impurity)+" / "+IMPURITY_MAX);
+    setText($("impurityHint"), impurityHint());
+    const why = canSettle();
+    const sb=$("settleBtn");
+    setProp(sb, "disabled", !!why || ui.screen!=="play");
+    setHTML(sb, r.settleCd>0 ? "Settle -"+SETTLE_PURGE+" ("+Math.ceil(r.settleCd)+"s)"
+                             : "Settle -"+SETTLE_PURGE+" <span style='color:var(--ink-faint)'>(S)</span>");
+    setText($("settleWhy"), ui.screen!=="play" ? "the cave is not still"
+                              : (why || "free · "+SETTLE_CD+"s cooldown"));
+  }
+  // Impurity tints the Second Realm backdrop. Written only when the
+  // rounded tint step changes (R8), not every frame.
+  const strain = second ? Math.round(r.impurity/IMPURITY_MAX*6) : 0;
+  if(ui._strain!==strain){ ui._strain=strain;
+    document.documentElement.style.setProperty("--strain",(strain/10).toFixed(2)); }
+
+  /* ---- Condensing stance. Always on screen; outside the Second Realm
+     the buttons are disabled and #condenseWhy states why (R7). ---- */
+  const stanceOn = !!R_.condense;
+  const stanceWhy = stanceOn
+      ? (S.opts.condense==="rushed"
+          ? "Layers cost -"+Math.round((1-RUSH_DISCOUNT)*100)+"% and thicken the water (+"+RUSH_IMPURITY+" each)."
+          : "Full layer cost. Nothing enters the water.")
+      : (r.realm===0 ? "The body-tempering fire admits no shortcut."
+                     : "There is no shortcut to the threshold.");
+  for(let i=0;i<ui.condenseEls.length;i++){
+    const e=ui.condenseEls[i];
+    setProp(e.btn, "disabled", !stanceOn || ui.screen!=="play");
+    setProp(e.btn, "className", "mini"+(S.opts.condense===e.mode && stanceOn?" on":""));
+    e.btn.title = stanceWhy;
+  }
+  setText($("condenseWhy"), stanceWhy);
 
   setText($("herbText"), String(r.herbs));
   setText($("pillText"), String(r.pills.qi) + (r.pills.found? " + "+r.pills.found+" Foundation":""));
@@ -1045,16 +1535,15 @@ function render(){
   // The panel opens via a data flag so render() never fights the toggle.
   $("furnacePanel").hidden = !(r.furnace && $("furnacePanel").dataset.open==="1");
 
-  // Brew buttons: cached elements, cached disabled/locked flags.
+  // Brew buttons: cached elements, cached disabled flag. A row exists only
+  // once its realm is reached; the gate lives on the recipe data.
   for(let i=0;i<ui.brewEls.length;i++){
-    const e=ui.brewEls[i];
+    const e=ui.brewEls[i], rc=RECIPES[e.key];
+    const hide = (rc.realm!==undefined && r.realm<rc.realm);
+    setStyle(e.row, "display", hide ? "none" : "");
     const dis = !!canBrew(e.key);
     if(e.dis!==dis){ e.btn.disabled=dis; e.dis=dis; }
-    const lock = (e.key==="foundPill" && r.realm<2);
-    if(e.lock!==lock){ e.row.classList.toggle("locked", lock); e.lock=lock; }
   }
-  // The Foundation recipe only exists once you reach the Foundation realm.
-  setStyle($("foundRecipe"), "display", r.realm>=2 ? "" : "none");
 
   let brewHTML;
   if(r.brew){
@@ -1100,11 +1589,13 @@ function frame(now){
     r.qi += qps()*dt;
     if(r.deviation>0) r.deviation=Math.max(0,r.deviation-dt);
     if(r.gatherCd>0) r.gatherCd=Math.max(0,r.gatherCd-dt);
+    // Impurity does not tick: it only moves when a player chooses to move it.
+    if(r.settleCd>0) r.settleCd=Math.max(0,r.settleCd-dt);
     if(r.garden){ r.gardenT+=dt; while(r.gardenT>=GARDEN_CD){ r.gardenT-=GARDEN_CD; r.herbs++; } }
     if(r.brew){ r.brew.t+=dt; if(r.brew.t>=RECIPES[r.brew.key].dur) finishBrew(); }
     r.years -= dt/YEAR_SEC;
     if(r.years<=0){ r.years=0; endRun("death"); }
-    // Auto-advance never crosses a bottleneck; those always need consent.
+    // Auto-advance never crosses a sealed layer; those always need consent.
     if(S.opts.auto && !isBott() && r.qi>=layerCost()) spendAndAdvance();
     saveT+=dt; if(saveT>5){ saveT=0; save(); }
   } else if(ui.screen==="trib-run"){
@@ -1129,12 +1620,14 @@ function wire(){
   $("mainBtn").addEventListener("click", ()=>{ isBott()? openBreakthrough() : advance(); });
   $("autoChk").addEventListener("change", e=>{ S.opts.auto=e.target.checked; save(); });
   $("gatherBtn").addEventListener("click", gather);
+  $("settleBtn").addEventListener("click", settle);
   $("furnaceBtn").addEventListener("click", ()=>{
     const p=$("furnacePanel");
     p.dataset.open = p.dataset.open==="1" ? "0" : "1";
     render();
   });
-  document.querySelectorAll("[data-brew]").forEach(b=> b.addEventListener("click", ()=>brew(b.dataset.brew)));
+  document.querySelectorAll("[data-condense]").forEach(b=>
+    b.addEventListener("click", ()=>setCondense(b.dataset.condense)));
   // Perk purchases live inside modal body HTML; delegate to survive rebuilds.
   $("modalBody").addEventListener("click", e=>{
     const b=e.target.closest("[data-perk]"); if(b) buyPerk(b.dataset.perk);
@@ -1144,10 +1637,15 @@ function wire(){
   $("resetBtn").addEventListener("click", ()=>{
     modal("Erase everything?", "No Undo",
       "<p class='warn'>This deletes all karma, perks and records. It cannot be undone.</p>",
-      [{label:"Erase", cls:"", fn:()=>{ try{localStorage.removeItem(LS);}catch(e){}
+      // Both keys. Removing only the live one would let the migration hand
+      // the "erased" save straight back on the next boot.
+      [{label:"Erase", cls:"", fn:()=>{ try{
+         localStorage.removeItem(LS); localStorage.removeItem(LEGACY_LS); }catch(e){}
          S=defaultState(); S.seenIntro=true; ui.screen="play";
-         // Full teardown: state, UI caches, and any live dialog.
-         ui.trib=null; ui.tribRun=null;
+         // Full teardown: state, UI caches, live dialog, and the impurity
+         // tint left on the document root by the erased life.
+         ui.trib=null; ui.tribRun=null; ui._strain=0;
+         document.documentElement.style.setProperty("--strain","0");
          closeModal();
          buildNodes();
          document.body.classList.remove("big");
@@ -1173,6 +1671,9 @@ function wire(){
       return;
     }
     if(k==="g" && ui.screen==="play") gather();
+    // Settle validates itself and says why when it cannot act (R7), so the
+    // key is bound unconditionally rather than gated on the realm here.
+    if(k==="s" && ui.screen==="play") settle();
     if(k==="b" && S.run.furnace){ const p=$("furnacePanel"); p.dataset.open = p.dataset.open==="1"?"0":"1"; }
     // Escape dismisses a dialog only if it has actions and is not locked.
     if(k==="escape" && ui.modal && !ui.modalLocked && $("modalActions").children.length){
@@ -1186,7 +1687,15 @@ function wire(){
 function boot(){
   load();
   document.body.classList.toggle("big", !!S.opts.big);
-  buildNodes(); buildBrewUI(); wire(); renderLog(); render();
+  buildNodes(); buildFurnaceUI(); buildCondenseUI(); wire(); renderLog(); render();
+  // The footer carries the build stamp and nothing else. The scope facts
+  // that used to sit beside it move to a tooltip so they stay reachable
+  // without the footer reading like a spec sheet.
+  setText($("buildLine"), "v"+VERSION);
+  setProp($("buildLine"), "title", "One screen · no offline · one life ≈ 20 min");
+  // Said once, and only when a legacy save actually arrived. renderLog() has
+  // already run, so this is the first line the player sees of their old life.
+  if(legacyMoved) log("The old cave is carried forward. Nothing was lost in the moving.", "hi");
   // Boot resumes on exactly one fork: intro (first run), a resolved life
   // (show its ending), or a run whose years ran out while the tab was closed.
   if(!S.seenIntro){
@@ -1196,8 +1705,10 @@ function boot(){
       "<p>You are a mortal with a cracked spirit root and <b>eighty years</b>. The clock is always in the corner. It never stops.</p>"+
       "<ul><li><b>Tap the figure</b> (or Space) to breathe in qi.</li>"+
       "<li>Spend qi clearing the <b>twelve points of the Conception Vessel</b> - passive flow.</li>"+
-      "<li>Fill the bar and <b>advance</b>. Layers 3, 6 and 9 are <b>bottlenecks</b>: they need a pill.</li>"+
-      "<li>Gather herbs, work the furnace, and buy time with a Pill of Longevity if you must.</li></ul>"+
+      "<li>Fill the bar and <b>advance</b>. Sealed layers are <b>bottlenecks</b>: they need a pill and your consent.</li>"+
+      "<li>Gather herbs, work the furnace, and buy time with a Pill of Longevity if you must.</li>"+
+      "<li>The <b>Second Realm</b> keeps a ledger - <b>impurity</b>. Condense <b>carefully</b> or <b>rushed</b>: "+
+      "rushed layers cost less and stain the water. <b>Settle</b> (S) clears it, free.</li></ul>"+
       "<p class='quote'>Eighty years. Spend them well, or spend them.</p>",
       [{label:"Begin", cls:"accent", fn:()=>{ closeModal(); ui.screen="play";
         log("A cave above the river. One candle. Eighty years.","hi"); }}]);
