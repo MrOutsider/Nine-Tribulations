@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.2.1
+  Version 0.2.3
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -141,13 +141,54 @@
            Both now match the state of the control they mirror.
     Copy   The footer no longer claims "one life ~ 35-45 min"; the Golden
            Core economy is far slower than that and the claim was false.
+
+  0.2.2  Breath rhythm
+    Input  Holding Space fired one tap per keydown - roughly 30 breaths a
+           second on key repeat, far past any deliberate click rate.
+           breath() now gates itself with a transient BREATH_CD rhythm
+           timer (0.25s = 4 breaths a second). The gate lives in breath()
+           alone, so the CIRCULATE button, the figure click, the figure
+           keydown and the Space key are all throttled by the one owner
+           (R2/R7). The timer is deliberately NOT part of the save: a
+           sub-second clock has no meaning across a reload, so load() has
+           nothing new to validate (R5/R6). R7 note: the control is not
+           disabled during the gate - at 0.25s the disabled style would
+           strobe several times a second, which is noise, not information -
+           so the cap is stated in the CIRCULATE button's and the figure's
+           own title instead.
+
+  0.2.3  The Dao Record keeps everything
+    Log    The record was capped twice: log() shifted past 40 entries, and
+           load() sliced the last 40 back out of a save. Both are gone.
+           The panel now holds every line for the life, which is the thing
+           "Dao Record" was already promising.
+    Log    Keeping every line cannot mean rebuilding every line. renderLog()
+           used to redraw the whole list on every message, which is O(n) per
+           line and O(n^2) over a life. log() now appends one node;
+           renderLog() is a full rebuild used only at boot, and at the two
+           points that REPLACE the record (newLife, erase).
+    Log    Two reset paths (newLife, erase) relied on log() rebuilding the
+           panel for them. With an append-only writer they would have kept
+           the previous life's lines on screen, so both now call
+           renderLog() explicitly.
+    Log    New lines only pull the view while the reader is at the bottom.
+           Scrolled up to read the record, incoming lines do not yank you
+           back to the newest one.
+    Copy   The count of kept entries is printed under the panel, so "kept"
+           is visible rather than assumed (R7).
+    Note   No length guard was added to load(). A cap there would silently
+           discard lines the game kept, which is the exact R7 failure this
+           build removes; the only way to reach a pathological length is
+           hand-editing the save. Shape is still validated per entry.
+    Note   The log remains a property of the LIFE. Rebirth starts a new
+           record; only the per-life cap was removed.
   =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.2.1</title>
+<title>Nine Tribulations · v0.2.3</title>
 <style>
 :root{
   --paper:#f2ece0;
@@ -372,6 +413,8 @@ button.mini.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 #log p{margin:0;color:var(--ink-soft);border-left:2px solid var(--line);padding-left:9px}
 #log p.hi{color:var(--ink);border-left-color:var(--accent)}
 #log p.bad{color:var(--cinnabar);border-left-color:var(--cinnabar)}
+/* 0.2.3: the count of kept entries, so "kept" is stated rather than assumed. */
+#logMeta{font-size:.78em;color:var(--ink-faint);margin-top:6px}
 
 /* ---------- modal ---------- */
 #overlay{
@@ -530,12 +573,13 @@ footer#foot{
       <section class="panel">
         <h2>Dao Record</h2>
         <div id="log"></div>
+        <div id="logMeta"></div>
       </section>
     </div>
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.2.1</span>
+    <span id="buildLine">v0.2.3</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -554,7 +598,7 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.2.1
+   NINE TRIBULATIONS, version 0.2.3
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
@@ -567,7 +611,7 @@ const $ = id => document.getElementById(id);
    own save straight back on the next boot. Do not restore it. */
 const LS = "nine-tribulations";
 /* Single source of truth for the build stamp. Read by boot(). */
-const VERSION = "0.2.1";
+const VERSION = "0.2.3";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -673,6 +717,14 @@ const GATHER_CD = 10;
 const GARDEN_CD = 12;
 const YEAR_SEC  = 11;
 const DEV_SECS  = 60;
+
+/* Rhythm gate for breath() (0.2.2). Key repeat fires dozens of keydowns a
+   second, so holding Space used to outpace any deliberate click rate by
+   ~30x. This caps the draw rate; holding still works, it just keeps the
+   rhythm. Transient by design - see the 0.2.2 changelog. */
+const BREATH_CD  = 0.25;   // seconds between breaths (4 breaths a second)
+const BREATH_TIP = "One breath every "+BREATH_CD+"s ("+Math.round(1/BREATH_CD)+
+                   "/s max). Holding Space keeps the rhythm.";
 
 const RUSH_DISCOUNT = 0.70;
 const RUSH_IMPURITY = 15;
@@ -877,12 +929,14 @@ function load(){
 
   /* The log is rendered by name. A save that hands back a string, a number
      or an object would reach renderLog() and throw OUTSIDE any try block,
-     which is a white screen on boot rather than a repaired field. */
+     which is a white screen on boot rather than a repaired field.
+     Per-entry validation is unchanged; the .slice(-40) that used to close
+     this is gone (0.2.3). Capping here would discard lines the game kept
+     (R7), so length is not a field this build repairs. */
   run.log = (Array.isArray(src.log) ? src.log : [])
     .filter(e => e && typeof e==="object")
     .map(e => ({ t:String(e.t==null ? "" : e.t),
-                 c:(e.c==="hi" || e.c==="bad") ? e.c : "" }))
-    .slice(-40);
+                 c:(e.c==="hi" || e.c==="bad") ? e.c : "" }));
 
   S = out;
 }
@@ -1036,8 +1090,20 @@ function impurityHint(){
 }
 
 /* ------------------------------ actions ---------------------------- */
+/* Rhythm-gate state (0.2.2). Transient on purpose - see BREATH_CD: not
+   saved, so load() has nothing to validate and "Erase all" has nothing to
+   repair. */
+let breathCd = 0;
+
 function breath(){
   if(ui.screen!=="play") return;
+  /* breath() is the single owner of the draw, so this one gate throttles
+     the CIRCULATE button, the figure click, the figure keydown and the
+     Space key together (R2). A held key is throttled, not rejected: at
+     most one breath per BREATH_CD, so hold-to-breathe still works, at a
+     reasonable speed. */
+  if(breathCd>0) return;
+  breathCd = BREATH_CD;
   const g = tapGain();
   S.run.qi += g;
   fx.ripple(); fx.blip(520,0.05,"sine",0.05);
@@ -1655,6 +1721,9 @@ function newLife(){
   closeModal(true);   // forced close - the wheel is a locked modal (R4)
   S.run = freshLife(S);
   ui.screen="play";
+  /* freshLife() emptied the record. An append-only writer cannot know that,
+     so the panel is rebuilt here or it keeps showing the old life (0.2.3). */
+  renderLog();
   log("Life "+S.lives+". A cracked spirit root, and "+fmtY(S.run.years)+" years.", "hi");
   /* Log the point COUNT the perk grants, not its tier number. */
   const etched = PERKS.etch.tiers[S.perks.etch-1] || 0;
@@ -1691,15 +1760,47 @@ function closeModal(force){
 }
 
 /* ------------------------------- log ------------------------------- */
+/* The record keeps every line for the life. Nothing here truncates: the
+   40-entry cap that log() and load() used to enforce is gone (0.2.3), so
+   there is no silent loss left to explain (R7).
+   Writers are split by cost. appendLogEntry() adds one node and is what a
+   running life uses; renderLog() is a full rebuild and is only ever called
+   where the record itself is REPLACED. A per-message rebuild would be O(n)
+   per line over an unbounded list (R8). */
 function log(text, cls){
-  S.run.log.push({t:text,c:cls||""});
-  if(S.run.log.length>40) S.run.log.shift();
-  renderLog();
+  const e = { t:text, c:cls||"" };
+  S.run.log.push(e);
+  appendLogEntry(e);
+  renderLogMeta();
 }
 function renderLog(){
   const box=$("log"); box.innerHTML="";
-  const tail = S.run.log.slice(-7);
-  tail.forEach(e=>{ const p=document.createElement("p"); p.textContent=e.t; if(e.c) p.className=e.c; box.appendChild(p); });
+  for(let i=0;i<S.run.log.length;i++) box.appendChild(logLine(S.run.log[i]));
+  scrollLogToEnd();
+  renderLogMeta();
+}
+function logLine(e){
+  const p=document.createElement("p");
+  p.textContent=e.t; if(e.c) p.className=e.c;
+  return p;
+}
+function appendLogEntry(e){
+  const box=$("log");
+  const follow = logFollows();
+  box.appendChild(logLine(e));
+  if(follow) scrollLogToEnd();
+}
+/* True while the reader is at or near the newest line. Reading back through
+   the record must not be interrupted by the next event. */
+function logFollows(){
+  const box=$("log");
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+}
+function scrollLogToEnd(){ const box=$("log"); box.scrollTop = box.scrollHeight; }
+function renderLogMeta(){
+  const n = S.run.log.length;
+  setText($("logMeta"), n===0 ? ""
+    : n+" "+(n===1?"entry":"entries")+" kept · newest last · scroll to read");
 }
 
 /* ------------------------------ toast ------------------------------ */
@@ -1868,6 +1969,12 @@ function render(){
   setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
 
   setDisabled($("breathBtn"), ui.screen!=="play");
+  /* R7: the breath gate is sub-second (0.2.2), so disabling the control
+     would strobe its disabled style several times a second. The cap is
+     stated in the control's own title instead. setTitle dedupes, so this
+     is written once, not per frame (R8). */
+  setTitle($("breathBtn"), BREATH_TIP);
+  setTitle($("figureWrap"), BREATH_TIP);
   setChecked($("autoChk"), S.opts.auto);
 
   /* ---- Second Realm ledger ---- */
@@ -2018,6 +2125,9 @@ function frame(now){
 
   if(ui.screen==="play"){
     r.qi += qps()*dt;
+    /* The breath rhythm gate ticks down here, not in the input handlers:
+       one owner for the clock, four readers (0.2.2). */
+    if(breathCd>0) breathCd=Math.max(0,breathCd-dt);
     if(r.deviation>0) r.deviation=Math.max(0,r.deviation-dt);
     if(r.gatherCd>0) r.gatherCd=Math.max(0,r.gatherCd-dt);
     // Impurity does not tick: it only moves when a player chooses to move it.
@@ -2079,6 +2189,9 @@ function wire(){
          buildNodes(); buildPalaceUI(); buildFurnaceUI();
          document.body.classList.remove("big");
          $("furnacePanel").dataset.open="0";
+         /* defaultState() emptied the record; rebuild the panel before the
+            first new line, or the erased life stays on screen (0.2.3). */
+         renderLog();
          log("A new cave. A new mortal. Eighty years.","hi");
          save(); render(); }},
        {label:"Keep it", cls:"ghost", fn:()=>closeModal(true)}]);
@@ -2137,7 +2250,7 @@ function boot(){
     ui.screen="modal";
     modal("First Breath", "Awakening",
       "<p>You are a mortal with a cracked spirit root and <b>eighty years</b>. The clock is always in the corner. It never stops.</p>"+
-      "<ul><li><b>Tap the figure</b> (or Space) to breathe in qi.</li>"+
+      "<ul><li><b>Tap the figure</b> (or Space) to breathe in qi - at most one breath every "+BREATH_CD+"s; holding keeps the rhythm, it does not go faster.</li>"+
       "<li>Spend qi clearing the <b>twelve points of the Conception Vessel</b> - passive flow.</li>"+
       "<li>Fill the bar and <b>advance</b>. Sealed layers are <b>bottlenecks</b>: they need a pill and your consent.</li>"+
       "<li>Gather herbs, work the furnace, and buy time with a Pill of Longevity if you must.</li>"+
