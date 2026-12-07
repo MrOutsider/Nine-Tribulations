@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.3.0
+  Version 0.3.1
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -91,13 +91,27 @@
            Record and not only on the scene (R5/R6).
     Save   Nothing else changed shape. Ownership is stored as booleans, so
            renumbering node values needed no migration.
+
+  0.3.1  The hand, and only the hand
+    Input  The DRAW IN button, the figure click, the figure keydown and the
+           Space binding are gone, along with drawIn() and ABSORB_TIP. A
+           mote in the air is now the only interactive way to gain qi, and
+           it always was the path absorbMote() was built for: a click on
+           the mote reaches the one owner under the one ABSORB_CD throttle
+           (R2). Nothing about the bound lane or the loose lane moved.
+    Figure figureWrap is scenery again - no role, no tabindex, no pointer
+           affordance, no title. The render() lines that disabled and
+           titled the removed button are deleted with it (R6/R7).
+    Cap    HAND_CAP stays: fieldMeta still reads it, so the ceiling of the
+           hand is still on screen rather than discovered by losing (R6/R7).
+    Save   No shape changed. A 0.3.0 save loads as-is.
   =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.3.0</title>
+<title>Nine Tribulations · v0.3.1</title>
 <style>
 :root{
   --paper:#f2ece0;
@@ -189,17 +203,15 @@ h2{
   radial-gradient(70% 55% at 50% 85%, rgba(168,130,58,.28), transparent 72%),
   radial-gradient(80% 60% at 50% 35%, rgba(109,90,140,.34), transparent 74%),
   radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
+/* The figure is scenery in 0.3.1. Motes are the only interactive thing in
+   the scene, so the figure carries no cursor, focus ring or press state. */
 #figureWrap{
-  width:190px;height:210px;display:grid;place-items:center;cursor:pointer;
+  width:190px;height:210px;display:grid;place-items:center;
   border-radius:50%;position:relative;z-index:1;
 }
-#figureWrap:active{transform:scale(.985)}
-#figureWrap:focus-visible{outline:3px solid var(--accent);outline-offset:6px}
 #figure{width:100%;height:100%}
 #figure .body{fill:var(--ink);opacity:.88}
 #figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5}
-.ripple{animation:ripple .5s ease-out}
-@keyframes ripple{0%{filter:drop-shadow(0 0 0 var(--accent))}100%{filter:drop-shadow(0 0 14px var(--accent))}}
 .readout{text-align:center;font-variant-numeric:tabular-nums;position:relative;z-index:1}
 .readout b{font-size:1.5em;display:block}
 .readout span{color:var(--ink-soft);font-size:.85em}
@@ -439,7 +451,7 @@ footer#foot{
     <section class="panel" id="scenePanel">
       <div id="scene">
         <div id="field" aria-hidden="true"></div>
-        <div id="figureWrap" role="button" tabindex="0" aria-label="Draw in the nearest mote of qi">
+        <div id="figureWrap">
           <svg id="figure" viewBox="0 0 200 220" aria-hidden="true">
             <circle class="halo" cx="100" cy="150" r="72"/>
             <circle class="halo" cx="100" cy="150" r="86" opacity=".25"/>
@@ -476,7 +488,6 @@ footer#foot{
       </div>
 
       <div class="actions">
-        <button class="act" id="drawBtn" title="Space, the figure, or a click on any mote takes it.">DRAW IN <span style="opacity:.6;font-weight:400">(Space)</span></button>
         <button class="act ghost" id="mainBtn" disabled>ADVANCE</button>
       </div>
 
@@ -534,7 +545,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.3.0</span>
+    <span id="buildLine">v0.3.1</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -553,14 +564,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.3.0
+   NINE TRIBULATIONS, version 0.3.1
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -650,9 +661,6 @@ const POOL_MAX    = 26;
 const CONDENSE_MAX = 6;
 const ABSORB_CD   = 0.16;
 const HAND_CAP    = Math.round(100/ABSORB_CD)/100;
-const ABSORB_TIP  = "Space, the figure, or a click on a mote takes it. A hand can act at most "+
-                    HAND_CAP+" times a second. The rhythm is fixed; it will not outrun itself. "+
-                    "The control greys out only while the air is empty.";
 
 const CHAIN_WINDOW = 1.2;
 const CHAIN_STEP   = 0.05;
@@ -1187,7 +1195,9 @@ function tickChain(dt){
   if(ui.chain.t >= CHAIN_WINDOW){ ui.chain.n=0; ui.chain.t=0; }
 }
 
-/* R2: the one place a mote is spent into qi. Three inputs, one owner. */
+/* R2: the one place a mote is spent into qi, and since 0.3.1 the one input
+   to it as well - the pointerdown listener buildField() puts on each mote.
+   ABSORB_CD is the single throttle for the hand. */
 function absorbMote(m){
   if(ui.screen!=="play") return;
   if(!m || !m.on || m.dying) return;
@@ -1202,19 +1212,6 @@ function absorbMote(m){
   setCls(m.el,"gone",true);
   m.dying=true;
   scheduleRetire(m);
-}
-
-/* Keyboard and figure path: the richest mote in the air. */
-function drawIn(){
-  if(ui.screen!=="play") return;
-  if(absorbCd>0) return;
-  let best=null;
-  for(let i=0;i<ui.motes.length;i++){
-    const m=ui.motes[i];
-    if(!m.on || m.dying) continue;
-    if(!best || moteWorth(m) > moteWorth(best)) best=m;
-  }
-  if(best) absorbMote(best);
 }
 
 /* ------------------------------ actions ---------------------------- */
@@ -1462,7 +1459,7 @@ function openBreakthrough(){
           (requireMet?"<span class=ok>whole</span>":"<span class=warn>not whole</span>")+"</li>"
         : "")+
       "<li>Impurity: <b>"+Math.round(S.run.impurity)+"</b> / "+IMPURITY_MAX+
-        " <span style='color:var(--ink-faint)'>("+impurityWords()+")</span>"+
+        " <span style='color:var(--ink-faint)'>(("+impurityWords()+")</span>"+
         (blockWhy?" <span class='warn'>blocked</span>":"")+"</li>"+
       "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b>"+
         (impurityPenalty()? " <span class='warn'>("+impurityPenalty()+" lost to impurity)</span>" : "")+
@@ -2019,11 +2016,6 @@ function render(){
   setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
 
   const air = aliveCount();
-  const drawBtn=$("drawBtn");
-  setDisabled(drawBtn, ui.screen!=="play" || air===0);
-  setTitle(drawBtn, air===0 ? "The air is empty. A mote is on its way." : ABSORB_TIP);
-  setTitle($("figureWrap"), ABSORB_TIP);
-
   setText($("fieldMeta"),
     "field "+air+"/"+POOL_MAX+(air>=POOL_MAX?" full":"")+
     " · hand "+HAND_CAP+"/s"+
@@ -2183,12 +2175,6 @@ function frame(now){
 
 /* ------------------------------ wiring ----------------------------- */
 function wire(){
-  $("drawBtn").addEventListener("click", drawIn);
-  const fw=$("figureWrap");
-  fw.addEventListener("click", drawIn);
-  fw.addEventListener("keydown", e=>{
-    if(e.key==="Enter" || e.key===" " || e.code==="Space"){ e.preventDefault(); drawIn(); }
-  });
   $("mainBtn").addEventListener("click", advance);
   $("gatherBtn").addEventListener("click", gather);
   $("furnaceBtn").addEventListener("click", toggleFurnace);
@@ -2218,16 +2204,6 @@ function wire(){
   });
   document.addEventListener("keydown", e=>{
     const k = (e.key||"").toLowerCase();
-    const isSpace = (k===" "||e.code==="Space");
-    if(isSpace){
-      const t = e.target;
-      const onControl = !!(t && t.closest &&
-        t.closest("button, input, select, textarea, [role='button']"));
-      if(onControl) return;
-      e.preventDefault();
-      if(ui.screen==="play") drawIn();
-      return;
-    }
     if(k==="g" && ui.screen==="play") gather();
     if(k==="b" && S.run.furnace && ui.screen==="play") toggleFurnace();
     if(k==="escape" && ui.modal && !ui.modalLocked
