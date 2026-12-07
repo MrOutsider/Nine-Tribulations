@@ -50,3 +50,10 @@
 - Removed dead code: `recipeNote()` and its `.note` rule, an inert `#scene` background transition, and a duplicated screen reset. `.mote.m-loose` finally has a rule, so the class the field writes is actually read.
 - The Dao Record trims past `LOG_MAX` entries, DOM nodes included, so the array and the page cannot drift apart.
 - `run.deviances` is additive — a 0.4.0 save loads as-is.
+
+## 0.4.2 — The layer readout
+
+- `#layerText` was built as `"layer " + r.layer + " / " + r.layers` in `render()`, where `r` is `S.run`. Nothing in `freshLife()` or `load()` writes a `layers` field onto the run — the count belongs to the realm record — so the panel read `layer 1 / undefined` instead of a count. It now reads `realm.layers` from `R()`, the same object `spendAndAdvance()` already compares `S.run.layer` against.
+- `spendAndAdvance()`'s `const r = R()` is renamed `realm`. `r` names `S.run` in `render()` and across most of the file, and shadowing it there is how a readout came to name a field that is never written. Its only two references were `r.layers` and `r.years`.
+- `load()` remains the only place `run.layer` is validated, clamped to `REALMS[run.realm].layers` after `realm` is resolved. No field was added to the run.
+- No save shape changed. A 0.4.1 save loads as-is.

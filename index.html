@@ -1481,10 +1481,14 @@ function advance(){
 function spendAndAdvance(){
   const cost = layerCost();
   if(!pay({ qi:cost })) return;
-  const r = R();
+  /* Named `realm`, not `r`: `r` is S.run in render() and across half the
+    file, and a run has no layers field. Shadowing it here is exactly how
+    the layer readout came to read r.layers. */
+  const realm = R();
   const wasSecondRealm = (S.run.realm===1);
-  const crossedRealm   = (S.run.layer >= r.layers);
-  const granted = r.years * yearsPerLayerMult();
+  const crossedRealm   = (S.run.layer >= realm.layers);
+  const granted = realm.years * yearsPerLayerMult();
+
   grantYears(granted);
 
   if(wasSecondRealm && !crossedRealm && S.opts.condense==="rushed"){
@@ -2197,7 +2201,7 @@ function render(){
   setProp($("scene"), "className", SCENE_CLASS[r.realm] || "");
 
   setHTML($("realmName"), realm.name+" <small>"+realm.stage+"</small>");
-  setText($("layerText"), isThreshold() ? "threshold" : ("layer "+r.layer+" / "+r.layers));
+  setText($("layerText"), isThreshold() ? "threshold" : ("layer "+r.layer+" / "+realm.layers));
   setText($("yearsText"), fmtY(Math.max(0,r.years)));
   setCls($("lifespan"), "low", r.years<20);
 
