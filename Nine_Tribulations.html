@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<!--
+  =====================================================================
+  NINE TRIBULATIONS - Prototype 0 "First Breath"
+  Single file. No dependencies. No network. localStorage is optional.
+
+  CODING RULES - follow these on every change to this file
+  ---------------------------------------------------------------------
+  R1. ENGLISH ONLY. Code, comments, data labels, UI copy and log lines are
+      in English. Exceptions: established loanwords ("qi", "dao", "karma"),
+      and proper nouns whose only English form is a romanization.
+  R2. ONE OWNER PER VALUE. Each resource (qi, herbs, years, pills) is
+      deducted by exactly one function that re-validates affordability
+      before spending. Callers state intent; they never pre-deduct.
+  R3. A MODAL IS A GATE, NOT A DESTINATION. ui.screen is owned by the code
+      that opens and closes dialogs. Closing any dismissible dialog
+      returns the sim to "play".
+  R4. MANDATORY DIALOGS ARE LOCKED. Anything the player must act on (an
+      ending, the wheel) is created with locked=true, so Escape or a stray
+      key cannot strand the sim on a screen with no way forward.
+  R5. NEVER TRUST A SAVE. Everything read from localStorage is validated
+      against its schema first. Unknown enum values, missing fields and
+      non-finite numbers are repaired or discarded - never used raw.
+  R6. NO DEAD CODE. A field that is written but never read is deleted, or
+      given a reader in the same change. Duplicate object keys are a bug.
+  R7. NO SILENT NO-OPS. A control that cannot act is visibly disabled and
+      says why. A branch whose outcomes are identical is a bug.
+  R8. RENDER IS HOT. render() runs every frame. DOM writes go through
+      setText / setHTML / setStyle / setProp and fire only on real change.
+  R9. CHANGES ARE TRACEABLE. Every fix carries enough context that the
+      diff explains itself.
+  =====================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nine Tribulations - Prototype 0</title>
+<style>
+:root{
+  --paper:#f2ece0;
+  --paper-2:#e8e0d0;
+  --ink:#221f1c;
+  --ink-soft:#5a544c;
+  --ink-faint:#8d8578;
+  --jade:#5f8f74;
+  --gold:#a8823a;
+  --cinnabar:#9c3b2e;
+  --violet:#6d5a8c;
+  --accent:var(--jade);
+  --line:rgba(34,31,28,.18);
+  --shadow:0 2px 0 rgba(34,31,28,.08);
+  --fs:16px;
+}
+body.big{--fs:18px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-size:var(--fs);
+  color:var(--ink);
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.55), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(0,0,0,.014) 0 2px, transparent 2px 4px),
+    var(--paper);
+  -webkit-tap-highlight-color:transparent;
+}
+button{font:inherit;color:inherit}
+
+/* ---------- layout ---------- */
+#app{
+  max-width:1060px;margin:0 auto;padding:10px 12px 28px;
+  min-height:100%;display:flex;flex-direction:column;gap:10px;
+}
+header#hud{
+  display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+  border-bottom:2px solid var(--line);padding-bottom:8px;
+}
+#realmName{font-size:1.15em;letter-spacing:.02em}
+#realmName small{color:var(--ink-soft);font-size:.72em;letter-spacing:.14em}
+#layerText{color:var(--ink-soft)}
+.spacer{flex:1}
+#lifespan{
+  font-variant-numeric:tabular-nums;
+  border:1.5px solid var(--line);border-radius:999px;padding:3px 12px;
+  background:rgba(255,255,255,.5);white-space:nowrap;
+}
+#lifespan.low{border-color:var(--cinnabar);color:var(--cinnabar);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{background:rgba(156,59,46,.14)}}
+
+main{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:800px){main{grid-template-columns:1.05fr .95fr;align-items:start}}
+
+.panel{
+  background:rgba(255,255,255,.45);
+  border:1.5px solid var(--line);border-radius:10px;padding:12px;
+  box-shadow:var(--shadow);
+}
+h2{
+  font-size:.78em;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-faint);margin:0 0 8px;font-weight:600;
+}
+
+/* ---------- scene ---------- */
+#scene{
+  position:relative;overflow:hidden;min-height:330px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  transition:background 1.2s ease;
+  background:radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%);
+}
+#scene.r1{background:radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%)}
+#scene.r2{background:
+  radial-gradient(80% 50% at 50% 90%, rgba(255,255,255,.7), transparent 70%),
+  radial-gradient(60% 40% at 50% 30%, rgba(109,90,140,.28), transparent 70%)}
+#figureWrap{
+  width:190px;height:210px;display:grid;place-items:center;cursor:pointer;
+  border-radius:50%;
+}
+#figureWrap:active{transform:scale(.985)}
+#figureWrap:focus-visible{outline:3px solid var(--accent);outline-offset:6px}
+#figure{width:100%;height:100%}
+#figure .body{fill:var(--ink);opacity:.88}
+#figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5}
+.ripple{animation:ripple .5s ease-out}
+@keyframes ripple{0%{filter:drop-shadow(0 0 0 var(--accent))}100%{filter:drop-shadow(0 0 14px var(--accent))}}
+.readout{text-align:center;font-variant-numeric:tabular-nums}
+.readout b{font-size:1.5em;display:block}
+.readout span{color:var(--ink-soft);font-size:.85em}
+
+/* ---------- progress ---------- */
+#barOuter{
+  height:16px;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(255,255,255,.6);position:relative;
+}
+#barFill{height:100%;width:0%;background:var(--accent);transition:width .12s linear}
+#barOuter.sealed #barFill{background:var(--cinnabar)}
+#barLabel{font-size:.8em;color:var(--ink-soft);margin-top:5px;display:flex;justify-content:space-between;gap:8px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button.act{
+  flex:1 1 150px;min-height:48px;padding:10px 14px;cursor:pointer;
+  border:2px solid var(--ink);border-radius:8px;background:var(--ink);color:var(--paper);
+  letter-spacing:.06em;font-weight:600;transition:transform .08s, opacity .2s;
+}
+button.act:hover:not(:disabled){transform:translateY(-1px)}
+button.act.ghost{background:transparent;color:var(--ink)}
+button.act:disabled{opacity:.35;cursor:not-allowed}
+button.act.ready{
+  background:var(--accent);border-color:var(--accent);color:#fff;
+  animation:ready 1.5s infinite;
+}
+@keyframes ready{50%{box-shadow:0 0 0 6px rgba(0,0,0,.05)}}
+button.mini{
+  border:1.5px solid var(--line);background:rgba(255,255,255,.6);
+  border-radius:6px;padding:5px 10px;cursor:pointer;font-size:.85em;
+}
+button.mini:hover:not(:disabled){border-color:var(--ink)}
+button.mini:disabled{opacity:.4;cursor:not-allowed}
+
+/* ---------- meridian ---------- */
+#meridianWrap{position:relative;min-height:100px}
+#spine{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#spine path{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round}
+#spine path.lit{stroke:var(--accent);opacity:.75}
+#nodeList{display:flex;flex-direction:column;gap:6px;position:relative}
+.node{
+  display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:10px;
+  width:100%;text-align:left;padding:7px 10px;cursor:pointer;
+  border:1.5px solid var(--line);border-radius:999px;background:rgba(255,255,255,.55);
+}
+.node:hover:not(:disabled){border-color:var(--ink)}
+.node:disabled{opacity:.55;cursor:not-allowed}
+.node.owned{border-color:var(--accent);background:rgba(95,143,116,.14)}
+.node .dot{
+  width:16px;height:16px;border-radius:50%;border:2px solid var(--ink-soft);justify-self:center;
+}
+.node.owned .dot{background:var(--accent);border-color:var(--accent)}
+.node .nm{display:flex;flex-direction:column;line-height:1.15}
+.node .cost{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:.9em}
+.node.milestone{border-style:dashed}
+
+/* ---------- resources / furnace ---------- */
+.res{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums}
+.res b{font-size:1.1em}
+.recipe{
+  display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;
+  border-top:1px dashed var(--line);padding:8px 0;
+}
+.recipe:first-of-type{border-top:0}
+.recipe .meta{font-size:.85em;color:var(--ink-soft)}
+.recipe.locked{opacity:.45}
+#brewBox{margin-top:8px;font-size:.85em;color:var(--ink-soft)}
+#brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px}
+#brewFill{height:100%;width:0;background:var(--gold)}
+#furnacePanel{margin-top:10px;border-top:2px solid var(--line);padding-top:10px}
+#furnacePanel[hidden]{display:none}
+
+/* ---------- log ---------- */
+#log{display:flex;flex-direction:column;gap:5px;font-size:.88em;line-height:1.45}
+#log p{margin:0;color:var(--ink-soft);border-left:2px solid var(--line);padding-left:9px}
+#log p.hi{color:var(--ink);border-left-color:var(--accent)}
+#log p.bad{color:var(--cinnabar);border-left-color:var(--cinnabar)}
+
+/* ---------- modal ---------- */
+#overlay{
+  position:fixed;inset:0;background:rgba(28,25,22,.55);
+  display:grid;place-items:center;padding:16px;z-index:50;
+}
+#overlay[hidden]{display:none}
+#modal{
+  max-width:520px;width:100%;max-height:88vh;overflow:auto;
+  background:var(--paper);border:2px solid var(--ink);border-radius:12px;padding:20px;
+}
+#modal h3{margin:0 0 4px;font-size:1.2em;letter-spacing:.03em}
+#modal .sub{color:var(--ink-faint);font-size:.8em;letter-spacing:.2em;margin-bottom:12px}
+#modalBody{line-height:1.55}
+#modalBody p{margin:0 0 9px}
+#modalBody ul{margin:0 0 10px;padding-left:20px}
+#modalBody .warn{color:var(--cinnabar)}
+#modalBody .ok{color:var(--jade)}
+#modalBody .quote{
+  font-style:italic;color:var(--ink-soft);border-left:3px solid var(--line);
+  padding-left:12px;margin:12px 0;
+}
+#modalBody .big-num{font-size:1.5em;font-variant-numeric:tabular-nums}
+#modalActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+#modalActions button{
+  flex:1 1 140px;min-height:46px;border-radius:8px;cursor:pointer;
+  border:2px solid var(--ink);background:var(--ink);color:var(--paper);font-weight:600;
+}
+#modalActions button.ghost{background:transparent;color:var(--ink)}
+#modalActions button.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+#modalActions button:disabled{opacity:.4;cursor:not-allowed}
+
+/* ---------- flash / ceremony ---------- */
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:var(--ink);z-index:60}
+#flash.go{animation:flash 1.1s ease-out}
+@keyframes flash{0%{opacity:.85}20%{opacity:.1}100%{opacity:0}}
+#toast{
+  position:fixed;left:50%;bottom:20px;transform:translateX(-50%);
+  background:var(--ink);color:var(--paper);padding:8px 14px;border-radius:8px;
+  font-size:.88em;opacity:0;transition:opacity .3s;z-index:70;pointer-events:none;max-width:90vw;
+}
+#toast.show{opacity:.95}
+
+footer#foot{
+  display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  border-top:1.5px solid var(--line);padding-top:8px;color:var(--ink-faint);font-size:.78em;
+}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header id="hud">
+    <div id="realmName">Mortal <small>First Realm</small></div>
+    <div id="layerText">-</div>
+    <div class="spacer"></div>
+    <div id="lifespan" title="Years of life remaining. When it reaches zero, you die and are reborn.">Life: <span id="yearsText">80</span> yr</div>
+  </header>
+
+  <main>
+    <!-- ============ LEFT: SCENE + PROGRESS ============ -->
+    <section class="panel" id="scenePanel">
+      <div id="scene">
+        <div id="figureWrap" role="button" tabindex="0" aria-label="Breathe: gather qi">
+          <svg id="figure" viewBox="0 0 200 220" aria-hidden="true">
+            <circle class="halo" cx="100" cy="150" r="72"/>
+            <circle class="halo" cx="100" cy="150" r="86" opacity=".25"/>
+            <path class="body" d="M100 44c-11 0-19 9-19 20 0 8 4 15 9 18-16 6-27 20-31 38-3 14-4 26-4 34 0 6 5 9 12 9h66c7 0 12-3 12-9 0-8-1-20-4-34-4-18-15-32-31-38 5-3 9-10 9-18 0-11-8-20-19-20z"/>
+            <path class="body" d="M52 168c-12 2-22 6-22 12s14 10 32 10h76c18 0 32-4 32-10s-10-10-22-12c-14 5-31 7-48 7s-34-2-48-7z" opacity=".75"/>
+          </svg>
+        </div>
+        <div class="readout">
+          <b id="qiText">0</b>
+          <span>qi &nbsp;·&nbsp; <span id="qpsText">0</span>/s &nbsp;·&nbsp; <span id="tapText">+1</span>/breath</span>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div id="barOuter"><div id="barFill"></div></div>
+        <div id="barLabel"><span id="barNow">qi 0</span><span id="barNeed">need 20</span></div>
+        <div id="reqLine" style="font-size:.85em;color:var(--cinnabar);margin-top:4px"></div>
+      </div>
+
+      <div class="actions">
+        <button class="act" id="breathBtn">CIRCULATE <span style="opacity:.6;font-weight:400">(Space)</span></button>
+        <button class="act ghost" id="mainBtn" disabled>ADVANCE</button>
+      </div>
+
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:.85em">
+        <label><input type="checkbox" id="autoChk" checked> auto-advance layers</label>
+        <span style="color:var(--ink-faint)">bottlenecks always need a pill + your consent</span>
+      </div>
+    </section>
+
+    <!-- ============ RIGHT: MERIDIAN + RESOURCES ============ -->
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <section class="panel">
+        <h2>Conception Vessel - twelve channels</h2>
+        <div id="meridianWrap">
+          <svg id="spine" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
+            <path id="spinePath" d="M5 2 C 3 30, 7 60, 5 98"/>
+          </svg>
+          <div id="nodeList"></div>
+        </div>
+        <div id="bonusLine" style="font-size:.82em;color:var(--ink-soft);margin-top:8px"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Cave</h2>
+        <div class="res">
+          <span>Herbs <b id="herbText">0</b></span>
+          <span>Qi-Gathering Pills <b id="pillText">0</b></span>
+          <button class="mini" id="gatherBtn">Gather herbs <span style="color:var(--ink-faint)">(G)</span></button>
+          <span id="gardenText" style="color:var(--ink-faint);font-size:.85em"></span>
+        </div>
+        <div style="margin-top:10px">
+          <button class="mini" id="furnaceBtn" disabled>Furnace - locked (B)</button>
+        </div>
+        <div id="furnacePanel" hidden>
+          <div class="recipe">
+            <div><b>Qi-Gathering Pill</b><div class="meta">3 herbs · 500 qi · 8s — opens a bottleneck</div></div>
+            <button class="mini" data-brew="qiPill">Brew</button>
+          </div>
+          <div class="recipe">
+            <div><b>Pill of Longevity</b><div class="meta">3 herbs · 1,000 qi · 6s — +10 years of life</div></div>
+            <button class="mini" data-brew="longPill">Brew</button>
+          </div>
+          <div class="recipe" id="foundRecipe">
+            <div><b>Foundation Pill</b><div class="meta">6 herbs · 5,000 qi · 15s — the Foundation threshold</div></div>
+            <button class="mini" data-brew="foundPill">Brew</button>
+          </div>
+          <div id="brewBox">The furnace is cold.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Dao Record</h2>
+        <div id="log"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="foot">
+    <span>Prototype 0 · one screen · no offline · one life ≈ 20 min</span>
+    <span style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="mini" id="soundBtn">Sound: on</button>
+      <button class="mini" id="textBtn">Text: normal</button>
+      <button class="mini" id="resetBtn">Erase all</button>
+    </span>
+  </footer>
+</div>
+
+<div id="overlay" hidden><div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <h3 id="modalTitle"></h3><div class="sub" id="modalSub"></div>
+  <div id="modalBody"></div><div id="modalActions"></div>
+</div></div>
+<div id="flash"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   NINE TRIBULATIONS - Prototype 0
+   See the coding rules (R1-R9) in the comment at the top of this file.
+   ===================================================================== */
+(function(){
+const $ = id => document.getElementById(id);
+const LS = "nine-tribulations-proto0-v1";
+
+/* ---------------------------- static data --------------------------- */
+/* Realm table. Qi needed for layer n = cost * growth^(n-1).
+   bott lists 1-based layer numbers that are sealed behind a pill.
+   final marks the Foundation threshold: passing it triggers the
+   tribulation instead of a normal layer-up. */
+const REALMS = [
+  { name:"Body Tempering",           stage:"First Realm",  cost:20,    growth:2.1, layers:9, years:5,
+    accent:"#5f8f74", bott:[3,6,9] },
+  { name:"Qi Condensation",          stage:"Second Realm", cost:400,   growth:2.6, layers:9, years:25,
+    accent:"#a8823a", bott:[5,9] },
+  { name:"Foundation Establishment", stage:"Third Realm",  cost:20000, growth:1,   layers:1, years:200,
+    accent:"#9c3b2e", bott:[1], final:true }
+];
+
+/* Meridian points bought with qi. qps adds passive flow; tap adds qi
+   per breath. Names are romanized point names (R1 exception). */
+const NODES = [
+  { name:"Huiyin",   cost:15,    qps:1,    tap:1 },
+  { name:"Guanyuan", cost:32,    qps:2 },
+  { name:"Qihai",    cost:67,    qps:4 },
+  { name:"Shimen",   cost:140,   qps:8,    tap:1 },
+  { name:"Shuifen",  cost:295,   qps:16 },
+  { name:"Xiawan",   cost:620,   qps:32 },
+  { name:"Jianli",   cost:1300,  qps:64,   tap:1 },
+  { name:"Zhongwan", cost:2730,  qps:128 },
+  { name:"Shangwan", cost:5730,  qps:256 },
+  { name:"Juque",    cost:12000, qps:512,  tap:1 },
+  { name:"Tiantu",   cost:25200, qps:1024 },
+  { name:"Lianquan", cost:52900, qps:2048, tap:1 }
+];
+// Node indices rendered with a dashed (milestone) style.
+const MILESTONES = [5, 11];
+const isMilestone = i => MILESTONES.indexOf(i)!==-1;
+
+const RECIPES = {
+  qiPill:   { herbs:3, qi:500,  dur:8,  give:"qi",     label:"Qi-Gathering Pill" },
+  longPill: { herbs:3, qi:1000, dur:6,  give:"years",  label:"Pill of Longevity" },
+  foundPill:{ herbs:6, qi:5000, dur:15, give:"found",  label:"Foundation Pill" }
+};
+
+const PERKS = {
+  life:{ name:"Root of Life",    tiers:[20,50,120], cost:[10,40,120],
+         desc:t=>"+"+PERKS.life.tiers[t]+" years at the start of every life." },
+  etch:{ name:"Etched Meridian", tiers:[1,4,7],     cost:[20,80,200],
+         desc:t=>"Begin each life with "+PERKS.etch.tiers[t]+" meridian points already cleared." },
+  hand:{ name:"Karmic Hand",     tiers:[25,60,120], cost:[30,100,250],
+         desc:t=>"+"+PERKS.hand.tiers[t]+"% qi flow, and better odds at every bottleneck." }
+};
+
+/* Realms beyond Foundation: shown faded on endings as a teaser. */
+const TEASER = ["Foundation Establishment","Golden Core","Nascent Soul","Spirit Transformation",
+  "Void Refining","Body Integration","Great Ascension","Tribulation Crossing","Immortal"];
+
+const GATHER_CD = 10;     // seconds, manual gather
+const GARDEN_CD = 12;     // seconds, auto gather (unlocked Body Tempering layer 5)
+const YEAR_SEC  = 11;     // real seconds per in-game year
+const DEV_SECS  = 60;     // qi deviation penalty length
+
+/* ------------------------------ state ------------------------------ */
+/* Builds the state for a newborn life. `keep` is the outgoing life's
+   state: Root of Life adds starting years, Etched Meridian pre-clears
+   the first N channel points. */
+function freshLife(keep){
+  const s = {
+    v:1,
+    qi:0, nodes:NODES.map(()=>false),
+    realm:0, layer:1,
+    herbs:0, pills:{qi:0,found:0},
+    brew:null, gatherCd:0, gardenT:0,
+    years:80 + (keep? PERKS.life.tiers[keep.perks.life-1] || 0 : 0),
+    deviation:0,
+    furnace:false, garden:false,
+    pillsTaken:0, breakthroughs:0, defianceSeen:false,
+    closed:null,        // ending type, set once when the life resolves
+    closedLife:null,    // life number, captured at resolution
+    log:[]
+  };
+  if(keep){
+    for(let i=0;i<keep.perks.etch;i++){ s.nodes[i]=true; }
+  }
+  return s;
+}
+function defaultState(){
+  return {
+    karma:0, lives:1, seenIntro:false,
+    perks:{life:0,etch:0,hand:0},
+    tally:{death:0,ascension:0,defiance:0,refusal:0},
+    titles:[],
+    opts:{auto:true, sound:true, big:false},
+    run:freshLife(null)
+  };
+}
+let S = defaultState();
+let ui = { modal:null, screen:"play", nodeEls:[], brewEls:[], flashT:0,
+           modalLocked:false,           /* true while a mandatory dialog (R4) is up */
+           trib:null, tribRun:null };
+
+/* --------------------------- save / load --------------------------- */
+function save(){
+  try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){/* file:// or private mode */}
+}
+/* R5: every field read back from localStorage is validated or repaired. */
+function load(){
+  let raw=null;
+  try{ raw = localStorage.getItem(LS); }catch(e){ return; }
+  if(!raw) return;
+  try{
+    const d = JSON.parse(raw);
+    if(!d || d.v!==1) return;
+    S = Object.assign(defaultState(), d);
+    S.opts   = Object.assign(defaultState().opts,   d.opts||{});
+    S.perks  = Object.assign(defaultState().perks,  d.perks||{});
+    S.tally  = Object.assign(defaultState().tally,  d.tally||{});
+    S.run    = Object.assign(freshLife(null),       d.run||{});
+    S.run.pills = Object.assign({qi:0,found:0},    (d.run&&d.run.pills)||{});
+    S.run.nodes = NODES.map((_,i)=> !!(d.run && d.run.nodes && d.run.nodes[i]));
+    // Older saves carry a units mode this build no longer has. Drop it
+    // rather than leaving an unread field sitting in state.
+    delete S.opts.units;
+    // Discard in-progress brews with an unknown key or a bad timer -
+    // they would otherwise make finishBrew() throw on RECIPES[undefined].
+    const b = S.run.brew;
+    if(b && (!b.key || !Object.prototype.hasOwnProperty.call(RECIPES, b.key)
+             || typeof b.t!=="number" || !isFinite(b.t) || b.t<0)){
+      S.run.brew = null;
+    }
+    // Older saves stored ending *titles* here; keep only valid badges.
+    S.titles = (Array.isArray(d.titles)? d.titles : []).filter(t=>BADGES.indexOf(t)!==-1);
+  }catch(e){ /* corrupted save - start clean */ }
+}
+
+/* ---------------------------- formatting --------------------------- */
+/* One number format: compact suffixes (K M B T). With no mode switch the
+   table is constant, so fmt() carries no branch. */
+const ABBR =[{v:1e15,s:"Qa"},{v:1e12,s:"T"},{v:1e9,s:"B"},{v:1e6,s:"M"},{v:1e3,s:"K"}];
+function fmt(n){
+  if(!isFinite(n)) return "inf";
+  if(n<1000) return (n<10 ? (Math.round(n*10)/10).toString() : Math.floor(n).toString());
+  for(const u of ABBR){ if(n>=u.v){ const x=n/u.v; return (x<10?x.toFixed(2):x.toFixed(1))+u.s; } }
+  return Math.floor(n).toString();
+}
+// Years share fmt()'s magnitude suffixes once they pass 1,000.
+const fmtY = y => (!isFinite(y) ? "inf"
+                 : (y<1000 ? (y<10 ? y.toFixed(1) : Math.floor(y).toString())
+                           : fmt(y)));
+
+/* ------------------------------ derived ---------------------------- */
+function R(){ return REALMS[S.run.realm]; }
+function layerCost(){ const r=R(); return r.cost*Math.pow(r.growth, S.run.layer-1); }
+function isBott(){ return R().bott.indexOf(S.run.layer) !== -1; }
+function neededPill(){ return R().final ? "found" : "qi"; }
+
+function nodeQps(){ let s=0; for(let i=0;i<12;i++) if(S.run.nodes[i]) s+=NODES[i].qps; return s; }
+function tapPoints(){ let s=0; for(let i=0;i<12;i++) if(S.run.nodes[i]&&NODES[i].tap) s+=NODES[i].tap; return s; }
+/* Flow bonuses: all 12 points -> +50%; otherwise the first six -> +25%. */
+function bonus(){
+  if(S.run.nodes.every(Boolean)) return 0.50;
+  for(let i=0;i<6;i++) if(!S.run.nodes[i]) return 0;
+  return 0.25;
+}
+function handMult(){ const t=S.perks.hand; return t? 1+PERKS.hand.tiers[t-1]/100 : 1; }
+function deviationActive(){ return S.run.deviation>0; }
+
+function qps(){
+  const base = S.run.layer*2*(S.run.realm+1);
+  return (base + nodeQps()) * (1+bonus()) * handMult() * (deviationActive()?0.5:1);
+}
+function tapGain(){ return (1+tapPoints())*(1+bonus())*handMult() + qps()*0.10*(S.run.realm+1); }
+/* Success odds: bottlenecks are riskier, the Foundation gate riskier
+   still; the Karmic Hand perk shaves 5 points off the risk per tier. */
+function odds(){
+  let o = isBott() ? 0.75 : 1;
+  if(R().final) o = 0.60;
+  return Math.min(0.98, o + 0.05*S.perks.hand);
+}
+
+/* ------------------------------ actions ---------------------------- */
+function breath(){
+  if(ui.screen!=="play") return;
+  const g = tapGain();
+  S.run.qi += g;
+  fx.ripple(); fx.blip(520,0.05,"sine",0.05);
+}
+function buyNode(i){
+  if(ui.screen!=="play" || S.run.nodes[i]) return;
+  if(S.run.qi < NODES[i].cost) { toast("Not enough qi for "+NODES[i].name+"."); return; }
+  S.run.qi -= NODES[i].cost;
+  S.run.nodes[i] = true;
+  log(NODES[i].name+" clears. The channel opens.", "hi");
+  fx.blip(660,0.09,"triangle",0.07);
+  if(S.run.nodes.every(Boolean)){
+    log("The Conception Vessel is whole. Qi no longer leaks.", "hi");
+    ceremony();
+  } else if(firstSixNow()){
+    log("Six points cleared - the lower channel holds. +25% flow.", "hi");
+  }
+  save();
+}
+function firstSixNow(){ let ok=true; for(let i=0;i<6;i++) if(!S.run.nodes[i]) ok=false; return ok; }
+
+function gather(){
+  if(ui.screen!=="play") return;
+  if(S.run.gatherCd>0){ toast("The slope is still picked clean."); return; }
+  S.run.herbs++; S.run.gatherCd = GATHER_CD;
+  fx.blip(440,0.06,"sine",0.05);
+}
+function canBrew(key){
+  const r = RECIPES[key];
+  if(S.run.brew) return "The furnace is already burning.";
+  if(key==="foundPill" && S.run.realm<2) return "You have no business refining such a thing.";
+  if(S.run.herbs < r.herbs) return "Not enough herbs ("+S.run.herbs+"/"+r.herbs+").";
+  if(S.run.qi < r.qi) return "Not enough qi ("+fmt(S.run.qi)+"/"+fmt(r.qi)+").";
+  return null;
+}
+function brew(key){
+  const why = canBrew(key);
+  if(why){ toast(why); return; }
+  const r = RECIPES[key];
+  S.run.herbs -= r.herbs; S.run.qi -= r.qi;
+  S.run.brew = { key, t:0 };
+  log("Herbs drop into the furnace.");
+  fx.blip(300,0.1,"sine",0.05);
+  save();
+}
+function finishBrew(){
+  const key = S.run.brew.key, r = RECIPES[key];
+  S.run.brew = null;
+  if(r.give==="qi"){ S.run.pills.qi++; log("Qi-Gathering Pill refined. It hums in the palm.", "hi"); }
+  if(r.give==="found"){ S.run.pills.found++; log("A Foundation Pill. Heavy as a stone, warm as blood.", "hi"); }
+  if(r.give==="years"){ S.run.years+=10; log("Ten years, bought and swallowed.", "hi"); }
+  S.run.pillsTaken++;
+  fx.blip(880,0.12,"sine",0.06);
+  ceremony(0.4);
+  save();
+}
+
+function advance(){
+  if(S.run.qi < layerCost()) return;
+  if(isBott()){ openBreakthrough(); return; }
+  spendAndAdvance();
+}
+/* R2: the SINGLE owner of the qi deduction for a layer-up. It computes
+   the cost itself and re-validates affordability, so callers (advance,
+   attempt, auto-advance) must never deduct qi beforehand. */
+function spendAndAdvance(){
+  const cost = layerCost();
+  if(S.run.qi < cost) return;
+  S.run.qi -= cost;
+  S.run.breakthroughs++;
+  const r = R();
+  grantYears(r.years);
+  if(S.run.layer >= r.layers){
+    S.run.realm++; S.run.layer = 1;
+    if(S.run.realm>=REALMS.length) return; // safety
+    log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
+        "). +"+r.years+" years.", "hi");
+    ceremony(1);
+    if(REALMS[S.run.realm].final) log("The Foundation threshold. One pill, and then Heaven speaks.", "hi");
+  } else {
+    S.run.layer++;
+    log(R().name+" layer "+S.run.layer+". +"+r.years+" years.", "hi");
+    fx.blip(700,0.1,"triangle",0.06);
+  }
+  // Facility unlocks are tier-gated: garden at layer 5, furnace at layer 3.
+  if(S.run.layer>=5 && !S.run.garden && S.run.realm===0){
+    S.run.garden = true;
+    log("An herb garden takes root outside the cave. It will tend itself.", "hi");
+  }
+  if(!S.run.furnace && S.run.layer>=3 && S.run.realm===0){
+    S.run.furnace = true;
+    log("The cold furnace in the cave corner warms. Something can be made here now.", "hi");
+  }
+  save();
+}
+function grantYears(y){ S.run.years += y; }
+
+/* ------------------------- breakthrough modal ---------------------- */
+function openBreakthrough(){
+  const r=R(), cost=layerCost(), need=neededPill();
+  const have = S.run.pills[need];
+  const pillName = need==="found" ? "Foundation Pill" : "Qi-Gathering Pill";
+  ui.screen = "modal";
+  const body =
+    "<p><b>"+r.name+" layer "+S.run.layer+"</b> will not yield without a key.</p>"+
+    "<ul><li>Qi: <span class='big-num'>"+fmt(S.run.qi)+"</span> / "+fmt(cost)+" "+(S.run.qi>=cost?'<span class=ok>yes</span>':'<span class=warn>no</span>')+"</li>"+
+    "<li>"+pillName+": "+(have>0? "<span class=ok>yes - have "+have+"</span>" : "<span class=warn>none - brew one</span>")+"</li>"+
+    "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b></li></ul>"+
+    "<p class='warn'>On failure: the pill is consumed, the qi scatters, and your flow halts for "+DEV_SECS+"s. Nothing already gained is lost.</p>"+
+    (R().final ? "<p class='quote'>Beyond this is the tribulation. Beyond the tribulation is the road.</p>"+
+                 "<p class='warn'>Turning back is a real choice, and a final one: this life ends here as <b>Refusal</b>.</p>" : "");
+  const actions = [
+    // Attempt is gated on BOTH pills and qi.
+    { label:"Attempt", cls:"accent", disabled:(have<1 || S.run.qi<cost), fn:()=>{ closeModal(); attempt(true); } },
+    { label:"Not yet", cls:"ghost", fn:closeModal }
+  ];
+  // The Foundation threshold is the one door you can walk away from.
+  if(R().final){
+    actions.push({ label:"Turn back - end this life here", cls:"ghost",
+      fn:()=>{ log("You set the pill down on the ledge, and sit.", "hi");
+               closeModal(); endRun("refusal"); } });
+  }
+  modal("Breakthrough", "The Sealed Gate", body, actions);
+}
+function attempt(fromModal){
+  const cost = layerCost(), need = neededPill();
+  if(S.run.qi < cost || S.run.pills[need] < 1) return;
+  // The pill is consumed up front; qi is only deducted here on the
+  // Foundation path and on failure (R2 - spendAndAdvance owns the rest).
+  S.run.pills[need]--;
+  if(Math.random() < odds()){
+    if(R().final){
+      S.run.qi -= cost;      // the Foundation toll, paid once
+      startTribulation(); return;
+    }
+    spendAndAdvance();
+  } else {
+    S.run.qi -= cost;        // failure: qi scatters (single deduction)
+    S.run.deviation = DEV_SECS;
+    log("Qi deviation. The channel burns; the breath stutters.", "bad");
+    fx.thud();
+    toast("Qi Deviation - half flow for "+DEV_SECS+"s.");
+    if(fromModal) save();
+  }
+}
+
+/* --------------------------- tribulation --------------------------- */
+function startTribulation(){
+  ui.screen = "trib-prep";
+  renderTribPrep();
+}
+function tribState(defy){
+  return { bolts: defy?6:3, dmgPerBolt:1, shield:3, extra:0 };
+}
+/* Prep screen: each thunderbolt strips 1 shield point; herbs can be
+   woven into extra shield before the first bolt fires. */
+function renderTribPrep(){
+  const t = ui.trib || tribState(false);
+  ui.trib = t;
+  const total = t.bolts*t.dmgPerBolt;
+  const shield = t.shield + t.extra;
+  modal("Heavenly Tribulation", "Nine Thunders",
+    "<p>The sky over the cave turns the colour of an old bruise. Three bolts. Then, if you defy it, three more.</p>"+
+    "<ul>"+
+    "<li>Your shield pool: <b>"+shield+"</b> (3 base"+(t.extra?", +"+t.extra+" woven from herbs":"")+")</li>"+
+    "<li>Incoming: <b>"+total+"</b></li>"+
+    "<li class='"+(shield>=total?"ok":"warn")+"'>"+(shield>=total?"You will stand.":"You will not stand.")+"</li>"+
+    "</ul>"+
+    "<p>Weave <b>+1 shield</b> for 2 herbs. You have <b>"+S.run.herbs+"</b>.</p>"+
+    "<p class='quote'>Defiance doubles the thunder, and doubles what they will say about you.</p>",
+    [
+      { label:"Weave shield (2 herbs)", cls:"ghost", disabled:S.run.herbs<2,
+        fn:()=>{ S.run.herbs-=2; t.extra++; fx.blip(500,.07,"sine",.05); renderTribPrep(); } },
+      { label:"Endure the three", cls:"accent", fn:()=>runTrib(false) },
+      { label:"DEFY HEAVEN (6 bolts)", cls:"", fn:()=>runTrib(true) }
+    ]);
+}
+function runTrib(defy){
+  closeModal();
+  ui.screen="trib-run";
+  const t = { bolts:defy?6:3, shield:3+ (ui.trib?ui.trib.extra:0), fired:0, timer:0, defy };
+  ui.tribRun = t;
+  log(defy?"You stand in the open and look up.":"You kneel, and wait for the first bolt.", "hi");
+  modal(defy?"Defiance":"The Tribulation", "Judgement",
+    "<p>Lightning gathers. Each bolt takes one point from your shield pool.</p>"+
+    "<p>Bolts: <b id='tbFired'>0</b> / "+t.bolts+" &nbsp;·&nbsp; Shield: <b id='tbShield'>"+t.shield+"</b></p>"+
+    "<p class='quote'>It is not a test of reflexes. It is a test of preparation.</p>","");
+}
+/* One bolt every 1.6s, driven by the main loop while screen is trib-run.
+   The DOM fields are written directly because the modal is off the hot
+   render path and lives only for the duration of the strike sequence. */
+function tickTrib(dt){
+  const t = ui.tribRun; if(!t) return;
+  t.timer += dt;
+  if(t.timer >= 1.6){
+    t.timer = 0; t.fired++;
+    t.shield -= 1;
+    fx.flash(); fx.thud();
+    const f=$("tbFired"), s=$("tbShield");
+    if(f) f.textContent = t.fired;
+    if(s) s.textContent = Math.max(0,t.shield);
+    if(t.fired >= t.bolts){ setTimeout(()=>finishTrib(t), 700); ui.tribRun=null; return; }
+    if(t.shield <= 0){ setTimeout(()=>failTrib(t), 700); ui.tribRun=null; return; }
+  }
+}
+function finishTrib(t){
+  closeModal();
+  ui.trib = null;   // a woven shield does not carry into another attempt
+  if(t.defy){ S.run.defianceSeen = true; endRun("defiance"); }
+  else endRun("ascension");
+}
+function failTrib(t){
+  closeModal();
+  ui.trib = null;   // a failed attempt keeps neither its shield nor its debt
+  // Floor the penalty at 1 year so the "you may try again" toast is true.
+  S.run.years = Math.max(1, S.run.years - 25);
+  log("The shield shatters. You wake in rubble, twenty-five years poorer.", "bad");
+  toast("Tribulation failed - you may try again. -25 years.");
+  ui.screen="play";
+  save();
+}
+
+/* ------------------------------ endings ---------------------------- */
+/* `title` is the ending's display name; `badge` is the persistent moniker
+   the run earns (null endings award none); `sub` is the modal subtitle. */
+const ENDINGS = {
+  death:     { title:"Death",     sub:"The Years End", karma:10, badge:null,
+    line:"Old age takes her in a cave above the river, one breath short of the door she spent a life building." },
+  ascension: { title:"Ascension", sub:"The Road On",   karma:30, badge:null,
+    line:"She steps onto the road, and the road does not end." },
+  defiance:  { title:"Defiance",  sub:"Against Heaven", karma:50, badge:"Nine-Thunder",
+    line:"Nine thunders, one survivor. They will tell that wrong for a thousand years." },
+  refusal:   { title:"Refusal",   sub:"Not Crossing",  karma:20, badge:"The Patient",
+    line:"The safest cultivator is the one who never rises." }
+};
+const BADGES = Object.keys(ENDINGS).map(k=>ENDINGS[k].badge).filter(Boolean);
+
+function endRun(type){
+  if(S.run.closed) return;   // a life resolves exactly once
+  const e = ENDINGS[type];
+  if(!e) return;             // unknown type changes nothing
+  S.run.closed = type;
+  S.run.closedLife = S.lives;
+  S.karma += e.karma;
+  S.tally[type] = (S.tally[type]||0) + 1;
+  S.lives++;
+  if(e.badge && S.titles.indexOf(e.badge)===-1) S.titles.push(e.badge);
+  ui.screen="ending";
+  save();
+  showEnding(type);
+  fx.ceremonySound();
+}
+
+// Presentation only - awards nothing, so it is safe to re-show at any time.
+function showEnding(type){
+  const e = ENDINGS[type];
+  if(!e) return;
+  const lifeNo = S.run.closedLife || S.lives;
+  const record = buildRecord(type, lifeNo);
+  const teasers = TEASER.map((t,i)=> "<span style='opacity:"+(i===0?.9:.35)+";margin-right:10px'>"+t+"</span>").join("");
+  // The ending is a mandatory fork (R4) - the modal is locked.
+  modal(record.title, e.sub,
+    "<div class='quote'>"+e.line+"</div>"+
+    "<p><b>"+record.prose+"</b></p>"+
+    "<p>Karma gained: <span class='big-num'>"+e.karma+"</span> &nbsp;·&nbsp; lives lived: "+lifeNo+"</p>"+
+    "<p style='font-size:.85em;color:var(--ink-faint)'>What remains beyond this demo: "+teasers+"</p>"+
+    "<p style='font-size:.85em;color:var(--ink-faint)'>This prototype stops here. Realms, sects, artifacts, paths, disciples and offline growth are not built yet.</p>",
+    [ { label:"Continue to the wheel", cls:"accent", fn:openRebirth } ], true);
+}
+
+// Name assigned to each life for the Dao Record header; cycles by life number.
+const NAME_POOL=["the Unhurried","Half a Saint","the Quick-Handed","She Who Waited","the Unfinished","Nine-Two"];
+
+function buildRecord(type, lifeNo){
+  const r = S.run;
+  const layerTxt = r.realm===0 ? "Body Tempering layer "+r.layer
+                 : REALMS[r.realm].name+" layer "+r.layer;
+  const bits = [];
+  bits.push("She reached "+layerTxt+".");
+  if(r.pillsTaken) bits.push("She refined "+r.pillsTaken+" pill"+(r.pillsTaken===1?"":"s")+" and did not once apologise for it.");
+  else bits.push("She never once lit the furnace.");
+  if(r.deviation>0 || r.breakthroughs<3) bits.push("The bottlenecks taught her slower than she wanted.");
+  if(type==="death") bits.push("Unused years: "+fmtY(r.years<0?0:r.years)+".");
+  if(type==="refusal") bits.push("She sat on the threshold until the mountain wore flat.");
+  const name = NAME_POOL[(lifeNo-1)%NAME_POOL.length];
+  return { title:"Her Dao Record - life "+lifeNo+" ends as "+name,
+           prose: bits.join(" ") };
+}
+
+/* ------------------------------ rebirth ---------------------------- */
+function openRebirth(){
+  ui.screen="rebirth";
+  const rows = Object.keys(PERKS).map(k=>{
+    const p=PERKS[k], t=S.perks[k];
+    if(t>=3) return "<p><b>"+p.name+"</b> - mastered.</p>";
+    const cost=p.cost[t];
+    return "<p><b>"+p.name+"</b> tier "+(t+1)+" - "+p.desc(t+1)+
+      " <button class='mini' data-perk='"+k+"' "+(S.karma<cost?"disabled":"")+">Buy · "+cost+" karma</button>"+
+      " <span style='color:var(--ink-faint)'>("+S.karma+" held)</span></p>";
+  }).join("");
+  const badges = S.titles.length
+    ? "<p style='font-size:.85em;color:var(--ink-faint)'>Titles earned: "+S.titles.join(" · ")+"</p>"
+    : "";
+  // The wheel is the only way forward from a resolved life - locked (R4).
+  modal("The Wheel Turns", "The Next Life",
+    "<p>Everything is taken. Qi, meridians, herbs, the cave, the eighty years. What is not taken is karma - and karma is patient.</p>"+
+    "<p class='big-num'>"+S.karma+" karma</p>"+rows+badges,
+    [ { label:"Begin another life", cls:"accent", fn:newLife },
+      { label:"Read the record again", cls:"ghost",
+        fn:()=>{ if(S.run.closed) showEnding(S.run.closed); } } ], true);
+}
+function buyPerk(k){
+  const p=PERKS[k], t=S.perks[k];
+  if(t>=3) return;
+  const cost=p.cost[t];
+  if(S.karma<cost){ toast("Not enough karma."); return; }
+  S.karma-=cost; S.perks[k]=t+1; save(); openRebirth();
+}
+function newLife(){
+  closeModal(true);   // forced close - the wheel is a locked modal (R4)
+  S.run = freshLife(S);
+  ui.screen="play";
+  log("Life "+S.lives+". A cracked spirit root, and "+fmtY(S.run.years)+" years.", "hi");
+  if(S.perks.etch) log("Old channels are already etched. "+S.perks.etch+" points free.", "hi");
+  save();
+}
+
+/* ------------------------------- modal ----------------------------- */
+/* `locked` marks a mandatory dialog (R4): closeModal() refuses to
+   dismiss it unless called with force from an internal transition,
+   and the Escape handler skips locked modals. */
+function modal(title, sub, body, actions, locked){
+  ui.modal = true;
+  ui.modalLocked = !!locked;
+  $("modalTitle").textContent = title;
+  $("modalSub").textContent = sub||"";
+  $("modalBody").innerHTML = body;
+  const box = $("modalActions"); box.innerHTML="";
+  (actions||[]).forEach(a=>{
+    const b=document.createElement("button");
+    b.textContent=a.label; if(a.cls) b.className=a.cls;
+    b.disabled=!!a.disabled;
+    b.addEventListener("click", a.fn);
+    box.appendChild(b);
+  });
+  $("overlay").hidden=false;
+  // Focus the first enabled action so keyboard players land somewhere useful.
+  const first = box.querySelector("button:not(:disabled)");
+  if(first) first.focus();
+}
+function closeModal(force){
+  if(ui.modalLocked && !force) return;
+  ui.modal = false;
+  ui.modalLocked = false;
+  $("overlay").hidden = true;
+  // R3: "modal" is a gating state, never a destination.
+  if(ui.screen === "modal") ui.screen = "play";
+}
+
+/* ------------------------------- log ------------------------------- */
+function log(text, cls){
+  S.run.log.push({t:text,c:cls||""});
+  if(S.run.log.length>40) S.run.log.shift();
+  renderLog();
+}
+function renderLog(){
+  const box=$("log"); box.innerHTML="";
+  const tail = S.run.log.slice(-7);
+  tail.forEach(e=>{ const p=document.createElement("p"); p.textContent=e.t; if(e.c) p.className=e.c; box.appendChild(p); });
+}
+
+/* ------------------------------ toast ------------------------------ */
+let toastT=null;
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),1900);
+}
+
+/* -------------------------------- fx ------------------------------- */
+/* Minimal WebAudio blips; the context is created lazily on first sound
+   so browsers that block autoplay before a gesture stay happy. */
+const fx = {
+  ctx:null,
+  init(){ if(!this.ctx){ try{ this.ctx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } },
+  blip(freq,dur,type,gain){
+    if(!S.opts.sound) return; this.init(); if(!this.ctx) return;
+    const c=this.ctx,o=c.createOscillator(),g=c.createGain();
+    o.type=type||"sine"; o.frequency.value=freq;
+    g.gain.value=gain||0.05; o.connect(g); g.connect(c.destination);
+    const t=c.currentTime; g.gain.setValueAtTime(gain||0.05,t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.start(t); o.stop(t+dur+0.02);
+  },
+  thud(){ this.blip(90,0.35,"sawtooth",0.07); },
+  ceremonySound(){ [392,523,659,784].forEach((f,i)=>setTimeout(()=>this.blip(f,0.5,"triangle",0.06), i*130)); },
+  ripple(){ const w=$("figureWrap"); w.classList.remove("ripple"); void w.offsetWidth; w.classList.add("ripple"); },
+  flash(){ const f=$("flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go"); }
+};
+function ceremony(scale){
+  fx.flash(); fx.ceremonySound();
+  const sc=$("scene"); sc.animate(
+    [{filter:"brightness(1)"},{filter:"brightness(1.35)"},{filter:"brightness(1)"}],
+    {duration: 700*(scale||1)});
+}
+
+/* ------------------------------- render ---------------------------- */
+/* R8: render() runs every animation frame. The helpers below cache the
+   last value on the element itself and write only on a real change, so
+   the hot path stops touching the DOM 60x/s. The cache dies with the
+   element, so it can never go stale across rebuilds. */
+function setText(el, s){ if(el && el._t!==s){ el._t=s; el.textContent=s; } }
+function setHTML(el, s){ if(el && el._h!==s){ el._h=s; el.innerHTML=s; } }
+function setStyle(el, prop, v){ if(el && el.style[prop]!==v) el.style[prop]=v; }
+// Writes a DOM property (e.g. className), not a CSS style.
+function setProp(el, prop, v){ if(el && el[prop]!==v) el[prop]=v; }
+
+function buildNodes(){
+  const list=$("nodeList"); list.innerHTML=""; ui.nodeEls=[];
+  NODES.forEach((n,i)=>{
+    const b=document.createElement("button");
+    b.className="node"+(isMilestone(i)?" milestone":"");
+    b.innerHTML =
+      "<span class='dot'></span>"+
+      "<span class='nm'><span></span><span class='sub' style='color:var(--ink-faint);font-size:.8em'></span></span>"+
+      "<span class='cost'></span>";
+    b.querySelector(".nm span").textContent = n.name;
+    b.addEventListener("click",()=>buyNode(i));
+    list.appendChild(b);
+    ui.nodeEls.push({btn:b, sub:b.querySelector(".sub"), cost:b.querySelector(".cost"),
+                     dis:null});
+  });
+}
+// Cache the brew buttons once instead of querying every frame (R8).
+function buildBrewUI(){
+  ui.brewEls = Array.prototype.map.call(document.querySelectorAll("[data-brew]"), b=>({
+    btn:b, row:b.closest(".recipe"), key:b.getAttribute("data-brew"),
+    dis:null, lock:null
+  }));
+}
+
+function render(){
+  const r=S.run, R_=R();
+  // Realm accent colour and scene backdrop follow the realm index.
+  if(ui._accent!==R_.accent){ ui._accent=R_.accent;
+    document.documentElement.style.setProperty("--accent", R_.accent); }
+  setProp($("scene"), "className", r.realm===0? "" : (r.realm===1? "r1":"r2"));
+
+  setHTML($("realmName"), R_.name+" <small>"+R_.stage+"</small>");
+  setText($("layerText"), R_.final ? "threshold" : ("layer "+r.layer+" / "+r.layers));
+  setText($("yearsText"), fmtY(Math.max(0,r.years)));
+  $("lifespan").classList.toggle("low", r.years<20);
+
+  const Q=qps();
+  setText($("qiText"), fmt(r.qi));
+  setText($("qpsText"), fmt(Q)+(deviationActive()?" (!)":""));
+  setText($("tapText"), "+"+fmt(tapGain()));
+
+  // Progress bar toward the next layer; red when sealed by a bottleneck.
+  const cost = layerCost();
+  const pct = Math.max(0, Math.min(100, r.qi/cost*100));
+  setStyle($("barFill"), "width", pct+"%");
+  $("barOuter").classList.toggle("sealed", isBott());
+  setText($("barNow"), "qi "+fmt(r.qi));
+  setText($("barNeed"), isBott() ? "bottleneck · need "+fmt(cost) : "need "+fmt(cost));
+
+  const need = neededPill();
+  const pillName = need==="found"?"Foundation Pill":"Qi-Gathering Pill";
+  let req = "";
+  if(isBott() && r.pills[need]<1) req = "SEALED - requires "+pillName+" ("+r.pills[need]+"/1)";
+  else if(isBott()) req = "Ready to attempt - "+Math.round(odds()*100)+"% odds";
+  if(deviationActive()) req += " · Qi Deviation "+Math.ceil(r.deviation)+"s";
+  setText($("reqLine"), req);
+
+  const ready = r.qi>=cost;
+  const mainBtn=$("mainBtn");
+  mainBtn.disabled = !ready || ui.screen!=="play";
+  mainBtn.classList.toggle("ready", ready && ui.screen==="play");
+  setText(mainBtn, isBott() ? (R_.final?"ATTEMPT FOUNDATION":"ATTEMPT BREAKTHROUGH") : "ADVANCE LAYER");
+
+  $("breathBtn").disabled = ui.screen!=="play";
+  $("autoChk").checked = S.opts.auto;
+
+  setText($("herbText"), String(r.herbs));
+  setText($("pillText"), String(r.pills.qi) + (r.pills.found? " + "+r.pills.found+" Foundation":""));
+  const g=$("gatherBtn");
+  g.disabled = r.gatherCd>0 || ui.screen!=="play";
+  setHTML(g, r.gatherCd>0 ? "Gather herbs ("+Math.ceil(r.gatherCd)+"s)"
+                          : "Gather herbs <span style='color:var(--ink-faint)'>(G)</span>");
+  setText($("gardenText"), r.garden ? "· garden: +1 herb / "+GARDEN_CD+"s" : "");
+
+  const fb=$("furnaceBtn");
+  fb.disabled = !r.furnace;
+  setText(fb, r.furnace ? "Furnace - "+(r.brew?"burning":"ready")+" (B)"
+                        : "Furnace - locked (B)");
+  // The panel opens via a data flag so render() never fights the toggle.
+  $("furnacePanel").hidden = !(r.furnace && $("furnacePanel").dataset.open==="1");
+
+  // Brew buttons: cached elements, cached disabled/locked flags.
+  for(let i=0;i<ui.brewEls.length;i++){
+    const e=ui.brewEls[i];
+    const dis = !!canBrew(e.key);
+    if(e.dis!==dis){ e.btn.disabled=dis; e.dis=dis; }
+    const lock = (e.key==="foundPill" && r.realm<2);
+    if(e.lock!==lock){ e.row.classList.toggle("locked", lock); e.lock=lock; }
+  }
+  // The Foundation recipe only exists once you reach the Foundation realm.
+  setStyle($("foundRecipe"), "display", r.realm>=2 ? "" : "none");
+
+  let brewHTML;
+  if(r.brew){
+    const rc=RECIPES[r.brew.key];
+    brewHTML = "Refining "+rc.label+"... "+r.brew.t.toFixed(1)+"s / "+rc.dur+"s"+
+      "<div id='brewBar'><div id='brewFill' style='width:"+Math.round(r.brew.t/rc.dur*100)+"%'></div></div>";
+  } else {
+    brewHTML = "The furnace is "+(r.furnace?"cold.":"still locked.");
+  }
+  setHTML($("brewBox"), brewHTML);
+
+  // Meridian nodes - labels written only when they change (R8).
+  for(let i=0;i<12;i++){
+    const e=ui.nodeEls[i], n=NODES[i], owned=r.nodes[i];
+    const dis = owned || r.qi<n.cost || ui.screen!=="play";
+    if(e.dis!==dis){ e.btn.disabled=dis; e.dis=dis; }
+    e.btn.classList.toggle("owned", owned);
+    setText(e.sub, owned ? ("+"+n.qps+"/s"+(n.tap?" · +1 breath":""))
+                         : ("+"+n.qps+" qi/s"+(n.tap?" · +1 breath":"")));
+    setText(e.cost, owned ? "cleared" : fmt(n.cost));
+  }
+  // Spine dash pattern reveals progress: lit segments grow as nodes clear.
+  let lit=0; for(let i=0;i<12;i++) if(r.nodes[i]) lit++;
+  setStyle($("spinePath"), "strokeDasharray", lit+" "+(12-lit));
+  const b=bonus();
+  setHTML($("bonusLine"), "Flow x"+((1+b)*handMult()).toFixed(2)+
+    (b>=0.5?" <b style='color:var(--accent)'>· vessel complete +50%</b>"
+     : b>0?" <b style='color:var(--accent)'>· lower channel +25%</b>"
+     : " · clear six points for +25%"));
+  setText($("soundBtn"), "Sound: "+(S.opts.sound?"on":"off"));
+  setText($("textBtn"),  "Text: "+(S.opts.big?"large":"normal"));
+}
+
+/* ------------------------------- loop ------------------------------ */
+let last=performance.now(), saveT=0;
+function frame(now){
+  let dt=(now-last)/1000; last=now;
+  // Clamp dt so a backgrounded tab does not dump a huge jump into the sim.
+  if(dt>0.5) dt=0.5;
+  const r=S.run;
+
+  if(ui.screen==="play"){
+    r.qi += qps()*dt;
+    if(r.deviation>0) r.deviation=Math.max(0,r.deviation-dt);
+    if(r.gatherCd>0) r.gatherCd=Math.max(0,r.gatherCd-dt);
+    if(r.garden){ r.gardenT+=dt; while(r.gardenT>=GARDEN_CD){ r.gardenT-=GARDEN_CD; r.herbs++; } }
+    if(r.brew){ r.brew.t+=dt; if(r.brew.t>=RECIPES[r.brew.key].dur) finishBrew(); }
+    r.years -= dt/YEAR_SEC;
+    if(r.years<=0){ r.years=0; endRun("death"); }
+    // Auto-advance never crosses a bottleneck; those always need consent.
+    if(S.opts.auto && !isBott() && r.qi>=layerCost()) spendAndAdvance();
+    saveT+=dt; if(saveT>5){ saveT=0; save(); }
+  } else if(ui.screen==="trib-run"){
+    tickTrib(dt);
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------ wiring ----------------------------- */
+function wire(){
+  $("breathBtn").addEventListener("click", breath);
+  const fw=$("figureWrap");
+  fw.addEventListener("click", breath);
+  // #figureWrap is a div with role="button", so it has no native Space
+  // activation. The global keydown handler treats [role='button'] as a
+  // focused control and stands down, making this the single owner of
+  // Space/Enter while the figure has focus.
+  fw.addEventListener("keydown", e=>{
+    if(e.key==="Enter" || e.key===" " || e.code==="Space"){ e.preventDefault(); breath(); }
+  });
+  $("mainBtn").addEventListener("click", ()=>{ isBott()? openBreakthrough() : advance(); });
+  $("autoChk").addEventListener("change", e=>{ S.opts.auto=e.target.checked; save(); });
+  $("gatherBtn").addEventListener("click", gather);
+  $("furnaceBtn").addEventListener("click", ()=>{
+    const p=$("furnacePanel");
+    p.dataset.open = p.dataset.open==="1" ? "0" : "1";
+    render();
+  });
+  document.querySelectorAll("[data-brew]").forEach(b=> b.addEventListener("click", ()=>brew(b.dataset.brew)));
+  // Perk purchases live inside modal body HTML; delegate to survive rebuilds.
+  $("modalBody").addEventListener("click", e=>{
+    const b=e.target.closest("[data-perk]"); if(b) buyPerk(b.dataset.perk);
+  });
+  $("soundBtn").addEventListener("click", ()=>{ S.opts.sound=!S.opts.sound; save(); fx.init(); });
+  $("textBtn").addEventListener("click", ()=>{ S.opts.big=!S.opts.big; document.body.classList.toggle("big",S.opts.big); save(); });
+  $("resetBtn").addEventListener("click", ()=>{
+    modal("Erase everything?", "No Undo",
+      "<p class='warn'>This deletes all karma, perks and records. It cannot be undone.</p>",
+      [{label:"Erase", cls:"", fn:()=>{ try{localStorage.removeItem(LS);}catch(e){}
+         S=defaultState(); S.seenIntro=true; ui.screen="play";
+         // Full teardown: state, UI caches, and any live dialog.
+         ui.trib=null; ui.tribRun=null;
+         closeModal();
+         buildNodes();
+         document.body.classList.remove("big");
+         $("furnacePanel").dataset.open="0";
+         log("A new cave. A new mortal. Eighty years.","hi");
+         save(); render(); }},
+       {label:"Keep it", cls:"ghost", fn:closeModal}]);
+  });
+  document.addEventListener("keydown", e=>{
+    // e.key can be undefined for some IME / dead-key combinations.
+    const k = (e.key||"").toLowerCase();
+    const isSpace = (k===" "||e.code==="Space");
+    if(isSpace){
+      // A focused control owns Space natively - return early so breath()
+      // does not fire twice. Elsewhere, consume Space to stop the page
+      // scrolling while the sim is paused.
+      const t = e.target;
+      const onControl = !!(t && t.closest &&
+        t.closest("button, input, select, textarea, [role='button']"));
+      if(onControl) return;
+      e.preventDefault();
+      if(ui.screen==="play") breath();
+      return;
+    }
+    if(k==="g" && ui.screen==="play") gather();
+    if(k==="b" && S.run.furnace){ const p=$("furnacePanel"); p.dataset.open = p.dataset.open==="1"?"0":"1"; }
+    // Escape dismisses a dialog only if it has actions and is not locked.
+    if(k==="escape" && ui.modal && !ui.modalLocked && $("modalActions").children.length){
+      closeModal(); if(ui.screen==="modal"||ui.screen==="trib-prep") ui.screen="play";
+    }
+  });
+  window.addEventListener("beforeunload", save);
+}
+
+/* ------------------------------ boot ------------------------------- */
+function boot(){
+  load();
+  document.body.classList.toggle("big", !!S.opts.big);
+  buildNodes(); buildBrewUI(); wire(); renderLog(); render();
+  // Boot resumes on exactly one fork: intro (first run), a resolved life
+  // (show its ending), or a run whose years ran out while the tab was closed.
+  if(!S.seenIntro){
+    S.seenIntro=true; save();
+    ui.screen="modal";
+    modal("First Breath", "Awakening",
+      "<p>You are a mortal with a cracked spirit root and <b>eighty years</b>. The clock is always in the corner. It never stops.</p>"+
+      "<ul><li><b>Tap the figure</b> (or Space) to breathe in qi.</li>"+
+      "<li>Spend qi clearing the <b>twelve points of the Conception Vessel</b> - passive flow.</li>"+
+      "<li>Fill the bar and <b>advance</b>. Layers 3, 6 and 9 are <b>bottlenecks</b>: they need a pill.</li>"+
+      "<li>Gather herbs, work the furnace, and buy time with a Pill of Longevity if you must.</li></ul>"+
+      "<p class='quote'>Eighty years. Spend them well, or spend them.</p>",
+      [{label:"Begin", cls:"accent", fn:()=>{ closeModal(); ui.screen="play";
+        log("A cave above the river. One candle. Eighty years.","hi"); }}]);
+  } else if(S.run.closed){
+    ui.screen="ending";
+    showEnding(S.run.closed);
+  } else if(S.run.years<=0.01){
+    ui.screen="play";
+    endRun("death");
+  }
+  requestAnimationFrame(frame);
+}
+boot();
+})();
+</script>
+</body>
+</html>
