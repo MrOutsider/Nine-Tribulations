@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.4.0
+  Version 0.4.1
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -13,13 +13,16 @@
   R2. ONE OWNER PER VALUE. Each resource (qi, herbs, years, pills) is
       deducted by exactly one function that re-validates affordability
       before spending. Callers state intent; they never pre-deduct.
+      Since 0.4.1 that owner is pay() for herbs/qi/years and spendPill()
+      for pills, so a multi-resource cost is spent atomically or not at
+      all.
   R3. A MODAL IS A GATE, NOT A DESTINATION. ui.screen is owned by the code
       that opens and closes dialogs. Closing any dismissible dialog
       returns the sim to "play".
-  R4. MANDATORY DIALOGS ARE LOCKED. Anything the player must act on (an
-      ending, the wheel, the tribulation prep) is created with locked=true,
-      so Escape or a stray key cannot strand the sim on a screen with no
-      way forward.
+  R4. MANDATORY DIALOGS ARE LOCKED. Anything the player must act on (the
+      intro, an ending, the wheel, the tribulation prep, the judgement) is
+      created with locked=true, so Escape or a stray key cannot strand the
+      sim on a screen with no way forward.
   R5. NEVER TRUST A SAVE. Everything read from localStorage is validated
       against its schema first. Unknown enum values, missing fields and
       non-finite numbers are repaired or discarded - never used raw.
@@ -28,65 +31,19 @@
   R6. NO DEAD CODE. A field that is written but never read is deleted, or
       given a reader in the same change. Duplicate object keys are a bug.
   R7. NO SILENT NO-OPS. A control that cannot act is visibly disabled and
-      says why. A branch whose outcomes are identical is a bug.
+      says why. A branch whose outcomes are identical is a bug. A refusal
+      the player caused is stated out loud.
   R8. RENDER IS HOT. render() runs every frame. DOM writes go through
       setText / setHTML / setStyle / setProp / setCls / setDisabled and
       fire only on real change. No render() path may rebuild DOM nodes.
   R9. CHANGES ARE TRACEABLE. Every fix carries enough context that the
       diff explains itself.
-
-  CHANGELOG
-  ---------------------------------------------------------------------
-  0.1.0  Second Realm content (Qi Condensation)
-  0.2.0  The Fourth Realm (Golden Core)
-  0.2.1  Save integrity, perk maths, tribulation gating
-  0.2.2  Breath rhythm
-  0.2.3  The Dao Record keeps everything
-  0.2.4  Intro, breath rate, and the auto-advance control
-  0.2.5  The body-wide ledger
-
-  0.3.0  The qi field
-    Field  There is no longer a qi-per-second number that simply arrives.
-           Qi appears as MOTES hanging in the air around the figure.
-    Model  Income moved from one channel to two. drawRate() is motes per
-           second; moteValue() is qi per mote.
-    Nodes  NODES[i].qps became NODES[i].value on a compressed curve.
-    Chain  Absorbing again inside CHAIN_WINDOW seconds builds a chain.
-    Foul   Motes come in three kinds. A foul mote is worth triple.
-    Cap    POOL_MAX slots. HAND_CAP read by fieldMeta.
-    Count  run.motesTaken and run.motesLost are saved and read.
-
-  0.3.1  The hand, and only the hand
-    Input  The DRAW IN button, the figure click and the Space binding are
-           gone. A mote in the air is the only interactive way to gain qi.
-    Figure figureWrap is scenery again - no role, no tabindex, no affordance.
-
-  0.4.0  Ink on a scroll
-    Look   The whole sheet is now a scroll. Aged paper ground with a fixed
-           double frame around the page, gold corner marks on every panel,
-           a cinnabar seal stamp on dialogs, a brush-seal mark before every
-           panel heading, a serif display face, and a faint Dao watermark
-           behind the figure. The palette keeps its meaning - jade, gold,
-           cinnabar and violet still name realm, fortune and residue -
-           only the surface changed.
-    Ambient  A pointer-transparent canvas (#ambient) sits behind the page
-           and carries slow drifting gold dust and cinnabar embers. Every
-           absorbed mote and every ceremony fires a short particle burst
-           through it. The canvas is scenery: it reads no game state and
-           writes no game state, and it is skipped entirely when the OS
-           asks for reduced motion.
-    Field  Motes keep their transform-driven motion (R8) and gain a soft
-           pulse. No DOM behaviour changed; only CSS.
-    Dead   fx.ripple() had no caller and no matching CSS rule. Deleted
-           (R6). ceremony() still uses fx.flash() and ceremonySound().
-    Save   No shape changed. A 0.3.1 save loads as-is.
-  =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.4.0</title>
+<title>Nine Tribulations · v0.4.1</title>
 <style>
 :root{
   --paper:#efe6d2;
@@ -210,10 +167,13 @@ h2::before{
 h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--gold-soft),transparent)}
 
 /* ---------- scene ---------- */
+/* No transition on background: the backdrop is entirely gradients, and
+   background-image does not interpolate. It snapped anyway, so the
+   declaration was scenery pretending to be motion (R6, removed 0.4.1). */
 #scene{
   position:relative;overflow:hidden;min-height:420px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  transition:background 1.2s ease;border-radius:4px;
+  border-radius:4px;
   background:
     radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%),
     radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%);
@@ -281,6 +241,14 @@ h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--go
 }
 @keyframes motePulse{
   50%{box-shadow:0 1px 6px rgba(0,0,0,.22), 0 0 12px 3px rgba(255,250,230,.40), inset 0 0 6px rgba(255,255,255,.3)}
+}
+/* Every kind names itself. buildField and newMote write this class, so it
+   needs a rule or it is a write with no reader (R6, 0.4.1). */
+.mote.m-loose{
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
+    var(--accent);
+  box-shadow:0 1px 6px rgba(0,0,0,.22), inset 0 0 6px rgba(255,255,255,.25);
 }
 .mote.wilt{opacity:.42;animation:none}
 .mote.gone{opacity:0;animation:none}
@@ -432,7 +400,6 @@ button.mini.on{background:var(--ink);color:var(--paper-hi);border-color:var(--in
 }
 .recipe:first-of-type{border-top:0}
 .recipe .meta{font-size:.85em;color:var(--ink-soft)}
-.recipe .note{color:var(--gold)}
 #brewBox{margin-top:8px;font-size:.85em;color:var(--ink-soft)}
 #brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px;background:rgba(60,50,34,.10)}
 #brewBar[hidden]{display:none}
@@ -643,7 +610,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.4.0</span>
+    <span id="buildLine">v0.4.1</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -662,14 +629,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.4.0
+   NINE TRIBULATIONS, version 0.4.1
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -813,6 +780,12 @@ const TRIB_BOLT_PERIOD  = 1.6;
 const TRIB_WEAVE_COST   = 2;
 const TRIB_FAIL_YEARS   = 25;
 
+/* The Dao Record trims past this many entries so the save cannot grow
+   without bound (0.4.1). Generous on purpose: 0.2.3 promised the record
+   keeps everything, and a session that outlives 1500 lines is a
+   storage problem, not a design one. */
+const LOG_MAX = 1500;
+
 /* ------------------------------ state ------------------------------ */
 function freshLife(keep){
   const lifeYears  = keep ? (PERKS.life.tiers[keep.perks.life-1] || 0) : 0;
@@ -826,7 +799,7 @@ function freshLife(keep){
     deviation:0,
     furnace:false, garden:false,
     impurity:0, rushed:0, demonBargained:false, defied:false,
-    pillsTaken:0, breakthroughs:0,
+    pillsTaken:0, breakthroughs:0, deviances:0,
     motesTaken:0, motesLost:0,
     closed:null,
     closedLife:null,
@@ -852,8 +825,22 @@ let ui = { modal:null, screen:"play", nodeEls:[], palaceEls:[], brewEls:[], cond
            modalLocked:false, trib:null, tribRun:null };
 
 /* --------------------------- save / load --------------------------- */
+/* R7: a save that cannot be written is a thing the player must be told
+   about, and a save that cannot be read is a thing they must be told was
+   thrown away. Both used to be swallowed. */
+let saveWarned = false;
+let loadNote   = null;
+
 function save(){
-  try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){}
+  try{
+    localStorage.setItem(LS, JSON.stringify(S));
+    saveWarned = false;
+  }catch(e){
+    if(!saveWarned){
+      saveWarned = true;
+      toast("This browser refused to save. Progress will be lost when the tab closes.");
+    }
+  }
 }
 function num(v, d){ return (typeof v==="number" && isFinite(v)) ? v : d; }
 function intNum(v, d){ return (typeof v==="number" && isFinite(v) && v>=0) ? Math.floor(v) : d; }
@@ -865,14 +852,19 @@ function clampImpurity(v){
 
 function load(){
   let raw=null;
-  try{ raw = localStorage.getItem(LS); }catch(e){ return; }
+  try{ raw = localStorage.getItem(LS); }
+  catch(e){ loadNote = "The save could not be read from this browser."; return; }
   if(!raw) return;
 
   let d=null;
-  try{ d = JSON.parse(raw); }catch(e){ return; }
-  if(!d || typeof d!=="object") return;
-
-  if(d.v!==undefined && d.v!==1) return;
+  try{ d = JSON.parse(raw); }
+  catch(e){ loadNote = "The stored save was damaged and could not be read."; return; }
+  if(!d || typeof d!=="object"){
+    loadNote = "The stored save was damaged and could not be read."; return;
+  }
+  if(d.v!==undefined && d.v!==1){
+    loadNote = "The stored save is from a newer build and was ignored."; return;
+  }
 
   const base  = defaultState();
   const src   = (d.run && typeof d.run==="object") ? d.run : {};
@@ -925,6 +917,7 @@ function load(){
   run.defied          = !!src.defied;
   run.pillsTaken      = intNum(src.pillsTaken, 0);
   run.breakthroughs   = intNum(src.breakthroughs, 0);
+  run.deviances       = intNum(src.deviances, 0);
   run.motesTaken      = intNum(src.motesTaken, 0);
   run.motesLost       = intNum(src.motesLost, 0);
 
@@ -955,7 +948,8 @@ function load(){
   run.log = (Array.isArray(src.log) ? src.log : [])
     .filter(e => e && typeof e==="object")
     .map(e => ({ t:String(e.t==null ? "" : e.t),
-                 c:(e.c==="hi" || e.c==="bad") ? e.c : "" }));
+                 c:(e.c==="hi" || e.c==="bad") ? e.c : "" }))
+    .slice(-LOG_MAX);
 
   S = out;
 }
@@ -971,7 +965,10 @@ function fmt(n){
 const fmtY = y => (!isFinite(y) ? "inf"
                  : (y<1000 ? (y<10 ? y.toFixed(1) : Math.floor(y).toString())
                            : fmt(y)));
-const fmtH = h => String(Math.floor(h));
+/* Herbs accrue fractionally once Guiming is lit. Flooring the display
+   meant the number on the panel was not the number in the ledger (0.4.1). */
+const fmtHerb = h => (!isFinite(h) ? "inf"
+                    : (h<1000 ? String(Math.round(h*10)/10) : fmt(h)));
 
 /* ------------------------------ derived ---------------------------- */
 function R(){ return REALMS[S.run.realm]; }
@@ -1100,6 +1097,29 @@ function impurityBlock(){
 }
 function sealBlocked(){ return !!impurityBlock(); }
 
+/* The one answer to "why is this gate shut". The sealed-layer dialog, the
+   CTA's disabled state and attempt()'s guards all read this, so they can
+   no longer disagree with each other (0.4.1). */
+function sealGateWhy(){
+  const d = sealDef();
+  if(!d) return null;
+  const req = sealRequireText(d);
+  if(req) return req;
+  const block = impurityBlock();
+  if(block) return block;
+  if(S.run.qi < layerCost()) return "You need "+fmt(layerCost())+" qi.";
+  if(S.run.pills[d.pill]<1) return "You need a "+pillNameFor(d.pill)+".";
+  return null;
+}
+/* The same answer, shortened for the main button's tooltip (R7). */
+function gateReason(){
+  const d = sealDef();
+  if(!d) return "";
+  return sealRequireText(d) || impurityBlock()
+      || (S.run.pills[d.pill]<1 ? "needs a "+pillNameFor(d.pill) : "")
+      || "";
+}
+
 function impurityWords(){
   if(S.run.impurity>=IMPURITY_BLOCK)
     return "BLOCKED - no wall opens above "+IMPURITY_BLOCK;
@@ -1111,6 +1131,31 @@ function impurityHint(){
   const why = impurityBlock();
   if(why) s += " · "+why;
   return s;
+}
+
+/* ---------------------------- the ledger ----------------------------
+   R2. One owner for herbs, qi and years, and one for pills. canPay() is
+   the only thing that decides whether a cost may be met, pay() is the
+   only thing that deducts it, and both are used at the point of spending
+   so a multi-resource cost is spent atomically or not at all.          */
+function canPay(cost){
+  if(cost.herbs!==undefined  && !(S.run.herbs  >= cost.herbs))  return false;
+  if(cost.qi!==undefined     && !(S.run.qi     >= cost.qi))     return false;
+  if(cost.years!==undefined  && !(S.run.years  >= cost.years))  return false;
+  return true;
+}
+function pay(cost){
+  if(!canPay(cost)) return false;
+  if(cost.herbs) S.run.herbs -= cost.herbs;
+  if(cost.qi)    S.run.qi    -= cost.qi;
+  if(cost.years) S.run.years -= cost.years;
+  return true;
+}
+function spendPill(kind){
+  if(!Object.prototype.hasOwnProperty.call(S.run.pills, kind)) return false;
+  if(S.run.pills[kind] < 1) return false;
+  S.run.pills[kind]--;
+  return true;
 }
 
 /* ------------------------- the qi field ---------------------------- */
@@ -1205,7 +1250,10 @@ function spawnOrCondense(){
     if(!target || moteWorth(it) < moteWorth(target)) target=it;
   }
   if(target){ target.mult++; writeMote(target); return; }
-  S.run.motesLost++;
+  /* The pool is full and every mote is already condensed: the spawn simply
+     does not happen. #fieldMeta reports "full", so this is not silent
+     (R7), and it is not a mote the player let slip - so since 0.4.1 it is
+     not counted in motesLost, which the Dao Record quotes back at her. */
 }
 
 function retireMote(m){
@@ -1302,8 +1350,7 @@ function moteBurstColor(kind){
 /* ------------------------------ actions ---------------------------- */
 function buyNode(i){
   if(ui.screen!=="play" || S.run.nodes[i]) return;
-  if(S.run.qi < NODES[i].cost) { toast("Not enough qi for "+NODES[i].name+"."); return; }
-  S.run.qi -= NODES[i].cost;
+  if(!pay({ qi:NODES[i].cost })){ toast("Not enough qi for "+NODES[i].name+"."); return; }
   S.run.nodes[i] = true;
   log(NODES[i].name+" clears. The channel opens.", "hi");
   fx.blip(660,0.09,"triangle",0.07);
@@ -1318,8 +1365,7 @@ function buyNode(i){
 function buyPalace(i){
   if(ui.screen!=="play" || S.run.realm!==3 || S.run.palaces[i]) return;
   const p = PALACES[i];
-  if(S.run.qi < p.cost) { toast("Not enough qi for "+p.name+"."); return; }
-  S.run.qi -= p.cost;
+  if(!pay({ qi:p.cost })){ toast("Not enough qi for "+p.name+"."); return; }
   S.run.palaces[i] = true;
   log(PALACES[i].name+" lights. The Core turns once around it.", "hi");
   fx.blip(720,0.09,"triangle",0.07);
@@ -1341,11 +1387,7 @@ function herbYieldMult(){
   for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].yield) m*=PALACES[i].yield;
   return m;
 }
-function addHerbs(n){
-  const gained = n * herbYieldMult();
-  S.run.herbs += gained;
-  return gained;
-}
+function addHerbs(n){ S.run.herbs += n * herbYieldMult(); }
 
 function gather(){
   if(ui.screen!=="play") return;
@@ -1396,7 +1438,7 @@ function canBrew(key){
   const r = RECIPES[key];
   if(S.run.brew) return "The furnace is already burning.";
   if(r.realm!==undefined && S.run.realm<r.realm) return r.lockMsg;
-  if(S.run.herbs < r.herbs) return "Not enough herbs ("+fmtH(S.run.herbs)+"/"+r.herbs+").";
+  if(S.run.herbs < r.herbs) return "Not enough herbs ("+fmtHerb(S.run.herbs)+"/"+r.herbs+").";
   if(S.run.qi < r.qi) return "Not enough qi ("+fmt(S.run.qi)+"/"+fmt(r.qi)+").";
   return null;
 }
@@ -1404,7 +1446,8 @@ function brew(key){
   const why = canBrew(key);
   if(why){ toast(why); return; }
   const r = RECIPES[key];
-  S.run.herbs -= r.herbs; S.run.qi -= r.qi;
+  /* One spend, both resources, or neither (R2). */
+  if(!pay({ herbs:r.herbs, qi:r.qi })){ toast(canBrew(key) || "The furnace would not take it."); return; }
   S.run.brew = { key, t:0 };
   log("Herbs drop into the furnace.");
   fx.blip(300,0.1,"sine",0.05);
@@ -1431,15 +1474,13 @@ function finishBrew(){
 
 function advance(){
   if(ui.screen!=="play") return;
-  if(S.run.qi < layerCost()) return;
+  if(!canPay({ qi:layerCost() })) return;
   if(isBott()){ openBreakthrough(); return; }
   spendAndAdvance();
 }
 function spendAndAdvance(){
   const cost = layerCost();
-  if(S.run.qi < cost) return;
-  S.run.qi -= cost;
-  S.run.breakthroughs++;
+  if(!pay({ qi:cost })) return;
   const r = R();
   const wasSecondRealm = (S.run.realm===1);
   const crossedRealm   = (S.run.layer >= r.layers);
@@ -1481,24 +1522,6 @@ function spendAndAdvance(){
 }
 function grantYears(y){ S.run.years += y; }
 
-function spendYears(n){
-  if(!(n>0)) return false;
-  if(S.run.years < n) return false;
-  S.run.years -= n;
-  return true;
-}
-
-function enterRealm(next){
-  if(!(next>=0 && next<REALMS.length)){
-    endRun("ascension");
-    return false;
-  }
-  S.run.realm = next;
-  S.run.layer = 1;
-  clearField();
-  return true;
-}
-
 /* ------------------------- sealed-layer modal ---------------------- */
 function pillNameFor(need){
   return need==="found" ? "Foundation Pill"
@@ -1509,13 +1532,28 @@ function bargainCost(){
   const d = sealDef();
   return (d && d.bargain) ? d.bargainBase + d.bargainPerRush*S.run.rushed : 0;
 }
+/* The bargain takes years AND opens the layer, so it must be able to meet
+   both before either is spent. Checking only the years used to leave a
+   path where the demon was paid and the wall stayed shut. */
+function bargainReady(){
+  const d = sealDef();
+  if(!d || !d.bargain) return null;
+  const yrs = bargainCost();
+  if(S.run.years < yrs)
+    return "The demon does not accept promises. You have "+fmtY(S.run.years)+" years.";
+  if(S.run.qi < layerCost())
+    return "The years are one thing. The layer also needs "+fmt(layerCost())+" qi.";
+  return null;
+}
 function bargainDemon(){
   const d = sealDef();
   if(ui.screen!=="modal" || !d || !d.bargain) return;
-  const cost = bargainCost();
-  if(!spendYears(cost)){ toast("The demon does not accept promises. You have "+fmtY(S.run.years)+" years."); return; }
+  const why = bargainReady();
+  if(why){ toast(why); return; }
+  const yrs = bargainCost();
+  if(!pay({ years:yrs })){ toast("The demon does not accept promises."); return; }
   S.run.demonBargained = true;
-  log("You give it "+cost+" years. It folds into your shadow and walks with you.", "bad");
+  log("You give it "+yrs+" years. It folds into your shadow and walks with you.", "bad");
   closeModal();
   spendAndAdvance();
   save();
@@ -1530,6 +1568,8 @@ function openBreakthrough(){
   const pillName = pillNameFor(need);
   const blocked = sealBlocked();
   const blockWhy = impurityBlock();
+  const gateWhy = sealGateWhy();
+  const bargainWhy = bargainReady();
   const yrs = bargainCost();
   ui.screen = "modal";
 
@@ -1544,7 +1584,7 @@ function openBreakthrough(){
           (requireMet?"<span class=ok>whole</span>":"<span class=warn>not whole</span>")+"</li>"
         : "")+
       "<li>Impurity: <b>"+Math.round(S.run.impurity)+"</b> / "+IMPURITY_MAX+
-        " <span style='color:var(--ink-faint)'>(("+impurityWords()+")</span>"+
+        " <span style='color:var(--ink-faint)'>("+impurityWords()+")</span>"+
         (blockWhy?" <span class='warn'>blocked</span>":"")+"</li>"+
       "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b>"+
         (impurityPenalty()? " <span class='warn'>("+impurityPenalty()+" lost to impurity)</span>" : "")+
@@ -1564,8 +1604,8 @@ function openBreakthrough(){
       ? "<p>Or <b>give it years</b>: <b>"+yrs+"</b>. Certain passage. No pill, no roll."+
         (S.run.rushed? " It has been counting: "+S.run.rushed+" rushed condensation"+(S.run.rushed===1?"":"s")+".": "")+
         "</p>"+
-        (S.run.years<yrs
-          ? "<p class='warn'>You have "+fmtY(S.run.years)+" years. The demon does not accept promises.</p>"
+        (bargainWhy
+          ? "<p class='warn'>"+bargainWhy+"</p>"
           : "")+
         "<p class='quote'>What it takes, it will carry to the tribulation with you.</p>"
       : "")+
@@ -1580,16 +1620,13 @@ function openBreakthrough(){
 
   const actions = [];
   if(d.bargain){
-    actions.push({ label:"Give it "+yrs+" years", cls:"ghost", disabled:S.run.years<yrs,
-      tip: S.run.years<yrs ? "You have "+fmtY(S.run.years)+" years." : "Certain passage for "+yrs+" years.",
+    actions.push({ label:"Give it "+yrs+" years", cls:"ghost", disabled:!!bargainWhy,
+      tip: bargainWhy || "Certain passage for "+yrs+" years.",
       fn:bargainDemon });
   }
   actions.push({ label:d.cta, cls:"accent",
-    disabled:(have<1 || S.run.qi<cost || blocked || !requireMet),
-    tip: !requireMet ? "The Conception Vessel must be whole ("+nodeCount()+"/"+d.require.nodes+")."
-       : blocked ? impurityBlock()
-       : (have<1 ? "You need a "+pillName+"."
-       : (S.run.qi<cost ? "You need "+fmt(cost)+" qi." : "")),
+    disabled:!!gateWhy,
+    tip: gateWhy || "One pill, one roll, at "+Math.round(odds()*100)+"%.",
     fn:()=>{ closeModal(); attempt(true); } });
   actions.push({ label:"Not yet", cls:"ghost", fn:closeModal });
   if(d.turnBack){
@@ -1607,30 +1644,35 @@ function openBreakthrough(){
 }
 function attempt(fromModal){
   const d = sealDef(); if(!d) return;
-  const cost = layerCost(), need = d.pill;
-  if(S.run.qi < cost || S.run.pills[need] < 1) return;
-  if(!sealRequireMet(d)) return;
-  if(impurityBlock()) return;
-  S.run.pills[need]--;
+  const why = sealGateWhy();
+  if(why){ toast(why); return; }
+  const cost = layerCost();
+  if(!spendPill(d.pill)){ toast("The key is gone."); return; }
+
   if(Math.random() < odds()){
     const kind = sealKind();
     if(kind==="tribulation"){
-      S.run.qi -= cost;
+      /* finishTrib() counts this gate, so it is not counted here. */
+      if(!pay({ qi:cost })){ toast("The gate would not open."); return; }
       startTribulation(); return;
     }
     if(kind==="summit"){
+      S.run.breakthroughs++;
       endRun(S.run.defied ? "defiance" : "ascension"); return;
     }
+    S.run.breakthroughs++;
     spendAndAdvance();
-  } else {
-    S.run.qi -= cost;
-    S.run.deviation = DEV_SECS;
-    changeImpurity(FAIL_IMPURITY);
-    log("Qi deviation. The channel burns; the breath stutters.", "bad");
-    fx.thud();
-    toast("Qi Deviation - bound draw halved for "+DEV_SECS+"s.");
-    if(fromModal) save();
+    return;
   }
+
+  pay({ qi:cost });
+  S.run.deviation = DEV_SECS;
+  S.run.deviances++;
+  changeImpurity(FAIL_IMPURITY);
+  log("Qi deviation. The channel burns; the breath stutters.", "bad");
+  fx.thud();
+  toast("Qi Deviation - bound draw halved for "+DEV_SECS+"s.");
+  if(fromModal) save();
 }
 
 /* --------------------------- tribulation --------------------------- */
@@ -1648,11 +1690,10 @@ function shieldPool(extra){
 }
 function weaveShield(t){
   if(!t || ui.screen!=="trib-prep") return;
-  if(S.run.herbs < TRIB_WEAVE_COST){
-    toast("One point of shield costs "+TRIB_WEAVE_COST+" herbs; you have "+fmtH(S.run.herbs)+".");
+  if(!pay({ herbs:TRIB_WEAVE_COST })){
+    toast("One point of shield costs "+TRIB_WEAVE_COST+" herbs; you have "+fmtHerb(S.run.herbs)+".");
     return;
   }
-  S.run.herbs -= TRIB_WEAVE_COST;
   t.extra++;
   fx.blip(500,0.07,"sine",0.05);
   renderTribPrep();
@@ -1675,12 +1716,12 @@ function renderTribPrep(){
       "<li>Incoming: <b>"+total+"</b> (or <b>"+defyTotal+"</b> if you defy)</li>"+
       "<li class='"+(shield>=total?"ok":"warn")+"'>"+(shield>=total?"You will stand.":"You will not stand.")+"</li>"+
     "</ul>"+
-    "<p>Weave <b>+1 shield</b> for "+TRIB_WEAVE_COST+" herbs. You have <b>"+fmtH(S.run.herbs)+"</b>.</p>"+
+    "<p>Weave <b>+1 shield</b> for "+TRIB_WEAVE_COST+" herbs. You have <b>"+fmtHerb(S.run.herbs)+"</b>.</p>"+
     "<p class='quote'>Defiance doubles the thunder, and doubles what they will say about you.</p>"+
     "<p class='ok'>And on the far side of the thunder: a Golden Core.</p>",
     [
-      { label:"Weave shield ("+TRIB_WEAVE_COST+" herbs)", cls:"ghost", disabled:S.run.herbs<TRIB_WEAVE_COST,
-        tip: S.run.herbs<TRIB_WEAVE_COST ? "One point of shield costs "+TRIB_WEAVE_COST+" herbs." : "One more point of shield.",
+      { label:"Weave shield ("+TRIB_WEAVE_COST+" herbs)", cls:"ghost", disabled:!canPay({herbs:TRIB_WEAVE_COST}),
+        tip: canPay({herbs:TRIB_WEAVE_COST}) ? "One more point of shield." : "One point of shield costs "+TRIB_WEAVE_COST+" herbs.",
         fn:()=>weaveShield(t) },
       { label:"Endure the three", cls:"accent",
         tip: shield>=total ? "Three bolts, and "+(shield-total)+" to spare." : "Three bolts against "+shield+" shield.",
@@ -1699,25 +1740,29 @@ function runTrib(defy){
               fired:0, timer:0, defy };
   ui.tribRun = t;
   log(defy?"You stand in the open and look up.":"You kneel, and wait for the first bolt.", "hi");
+  /* Locked (R4): this screen has no user exit, and until 0.4.1 it survived
+     Escape only because it happened to have no action buttons. */
   modal(defy?"Defiance":"The Tribulation", "Judgement",
     "<p>Lightning gathers. Each bolt takes one point from your shield pool.</p>"+
     "<p>Bolts: <b id='tbFired'>0</b> / "+t.bolts+" &nbsp;·&nbsp; Shield: <b id='tbShield'>"+t.shield+"</b></p>"+
     (S.run.demonBargained? "<p class='quote'>Your companion does not flinch. That is somehow worse.</p>" : "")+
-    "<p class='quote'>It is not a test of reflexes. It is a test of preparation.</p>","");
+    "<p class='quote'>It is not a test of reflexes. It is a test of preparation.</p>",
+    [], true);
 }
 function tickTrib(dt){
   const t = ui.tribRun; if(!t) return;
   t.timer += dt;
-  if(t.timer >= TRIB_BOLT_PERIOD){
-    t.timer = 0; t.fired++;
-    t.shield -= TRIB_BOLT_DAMAGE;
-    fx.flash(); fx.thud();
-    const f=$("tbFired"), s=$("tbShield");
-    if(f) f.textContent = t.fired;
-    if(s) s.textContent = Math.max(0,t.shield);
-    if(t.fired >= t.bolts){ setTimeout(()=>finishTrib(t), 700); ui.tribRun=null; return; }
-    if(t.shield <= 0){ setTimeout(()=>failTrib(t), 700); ui.tribRun=null; return; }
-  }
+  if(t.timer < TRIB_BOLT_PERIOD) return;
+  t.timer = 0; t.fired++;
+  t.shield -= TRIB_BOLT_DAMAGE;
+  fx.flash(); fx.thud();
+  setText($("tbFired"), String(t.fired));
+  setText($("tbShield"), String(Math.max(0,t.shield)));
+  /* Resolved on the frame the last bolt lands. The 0.4.0 build deferred
+     the outcome by 700ms, which left a window where the qi, the pill and
+     the shield were spent and the result was still pending. */
+  if(t.fired >= t.bolts){ finishTrib(t); return; }
+  if(t.shield <= 0){ failTrib(t); return; }
 }
 function finishTrib(t){
   closeModal(true);
@@ -1725,10 +1770,11 @@ function finishTrib(t){
   if(t.defy) S.run.defied = true;
   const r = R();
   S.run.breakthroughs++;
-  grantYears(r.years * yearsPerLayerMult());
+  const granted = r.years * yearsPerLayerMult();
+  grantYears(granted);
   if(!enterRealm(S.run.realm+1)) return;
   log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
-      "). +"+fmtY(r.years*yearsPerLayerMult())+" years.", "hi");
+      "). +"+fmtY(granted)+" years.", "hi");
   log("A Golden Core settles in the cave. Nine palaces can be lit around it.", "hi");
   log("The Vessel is sealed and whole. It is the well the Core draws from.", "hi");
   ceremony(1);
@@ -1739,7 +1785,7 @@ function failTrib(t){
   closeModal(true);
   resetTrib();
   const toll = Math.min(TRIB_FAIL_YEARS, Math.max(0, S.run.years-1));
-  spendYears(toll);
+  pay({ years:toll });
   log(toll>0 ? "The shield shatters. You wake in rubble, "+toll+" years poorer."
              : "The shield shatters. You wake in rubble with nothing left to pay.", "bad");
   toast("Tribulation failed - you may try again."+(toll>0? " -"+toll+" years." : ""));
@@ -1806,7 +1852,11 @@ function buildRecord(type, lifeNo){
   if(r.motesTaken || r.motesLost)
     bits.push("She reached into the air "+fmt(r.motesTaken)+" time"+(r.motesTaken===1?"":"s")+
       " and let "+fmt(r.motesLost)+" mote"+(r.motesLost===1?"":"s")+" go back to the mountain.");
-  if(r.deviation>0 || r.breakthroughs<3) bits.push("The bottlenecks taught her slower than she wanted.");
+  /* run.deviation decays to zero long before a life ends, so the old
+     "if(r.deviation>0)" clause could almost never be true (0.4.1). */
+  if(r.deviances) bits.push("Qi deviation caught her "+r.deviances+" time"+(r.deviances===1?"":"s")+" between the gates.");
+  if(r.breakthroughs) bits.push("She broke "+r.breakthroughs+" sealed gate"+(r.breakthroughs===1?"":"s")+".");
+  else bits.push("No sealed gate ever opened for her.");
   if(r.rushed) bits.push("She ran the Second Realm fast - "+r.rushed+" rushed condensation"+
     (r.rushed===1?"":"s")+", and the body kept the receipts.");
   if(r.demonBargained) bits.push("Something she bought with years walked onto the tribulation ground with her.");
@@ -1901,8 +1951,18 @@ function closeModal(force){
 function log(text, cls){
   const e = { t:text, c:cls||"" };
   S.run.log.push(e);
+  trimLog();
   appendLogEntry(e);
   renderLogMeta();
+}
+/* The array and the page are trimmed together, so the record on screen is
+   always the record in the save (R6). */
+function trimLog(){
+  const excess = S.run.log.length - LOG_MAX;
+  if(excess<=0) return;
+  S.run.log.splice(0, excess);
+  const box=$("log");
+  for(let i=0;i<excess;i++) if(box.firstChild) box.removeChild(box.firstChild);
 }
 function renderLog(){
   const box=$("log"); box.innerHTML="";
@@ -1929,7 +1989,7 @@ function scrollLogToEnd(){ const box=$("log"); box.scrollTop = box.scrollHeight;
 function renderLogMeta(){
   const n = S.run.log.length;
   setText($("logMeta"), n===0 ? ""
-    : n+" "+(n===1?"entry":"entries")+" kept · newest last · scroll to read");
+    : n+" "+(n===1?"entry":"entries")+" kept · newest last · the oldest trim past "+LOG_MAX);
 }
 
 /* ------------------------------ toast ------------------------------ */
@@ -2099,22 +2159,15 @@ function buildFurnaceUI(){
     const name=document.createElement("b"); name.textContent=rc.label;
     const sub=document.createElement("div"); sub.className="meta";
     const subText=document.createElement("span");
-    const note=document.createElement("span"); note.className="note";
-    sub.appendChild(subText); sub.appendChild(note);
+    sub.appendChild(subText);
     meta.appendChild(name); meta.appendChild(sub);
     const b=document.createElement("button");
     b.className="mini"; b.textContent="Brew";
     b.addEventListener("click",()=>brew(key));
     row.appendChild(meta); row.appendChild(b);
     list.appendChild(row);
-    ui.brewEls.push({btn:b, row:row, key:key, sub:subText, note:note, dis:null, hide:null});
+    ui.brewEls.push({btn:b, row:row, key:key, sub:subText, dis:null, hide:null});
   });
-}
-function recipeNote(key){
-  if(key!=="foundPill") return "";
-  const req = SEALS.tribulation.require;
-  if(!req || !req.nodes || nodeCount()>=req.nodes) return "";
-  return " · the vessel must be whole first ("+nodeCount()+"/"+req.nodes+")";
 }
 function recipeResidue(key){
   const rc = RECIPES[key];
@@ -2173,10 +2226,24 @@ function render(){
   if(deviationActive()) req += " · Qi Deviation "+Math.ceil(r.deviation)+"s";
   setText($("reqLine"), req);
 
-  const ready = r.qi>=cost;
+  /* The pulse means "this will open", not "you have the qi". A gate held
+     shut by impurity or by an unfinished vessel no longer glows, and the
+     button says what it is waiting on (R7, 0.4.1). */
+  const qiReady = r.qi>=cost;
+  /* Impurity and the vessel requirement hold a SEALED layer, not an open
+    one. spendAndAdvance() has no impurity gate, so an unsealed layer at
+    90 impurity still advances - and the pulse must say so (R7). */
+  const gateOpen = qiReady && (d ? (sealRequireMet(d) && !sealBlocked()) : true);
+
   const mainBtn=$("mainBtn");
-  setDisabled(mainBtn, !ready || ui.screen!=="play");
-  setCls(mainBtn, "ready", ready && ui.screen==="play");
+  let mainWhy = "";
+  if(d){
+    if(!qiReady)  mainWhy = "You need "+fmt(cost)+" qi.";
+    else if(!gateOpen) mainWhy = gateReason();
+  }
+  setDisabled(mainBtn, !qiReady || ui.screen!=="play");
+  setCls(mainBtn, "ready", gateOpen && ui.screen==="play");
+  setTitle(mainBtn, mainWhy);
   setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
 
   const air = aliveCount();
@@ -2213,7 +2280,7 @@ function render(){
   }
   setText($("condenseWhy"), stanceWhy);
 
-  setText($("herbText"), fmtH(r.herbs));
+  setText($("herbText"), fmtHerb(r.herbs));
   setText($("pillText"),
     String(r.pills.qi) +
     (r.pills.found? " + "+r.pills.found+" Foundation" : "") +
@@ -2222,7 +2289,9 @@ function render(){
   setDisabled(g, r.gatherCd>0 || ui.screen!=="play");
   setHTML(g, r.gatherCd>0 ? "Gather herbs ("+Math.ceil(r.gatherCd)+"s)"
                           : "Gather herbs <span style='color:var(--ink-faint)'>(G)</span>");
-  setText($("gardenText"), r.garden ? "· garden: +"+fmt(herbYieldMult())+" herb / "+GARDEN_CD+"s" : "");
+  setText($("gardenText"), r.garden
+    ? "· garden: +"+Math.round((herbYieldMult()-1)*100)+"% herb yield, 1 herb / "+GARDEN_CD+"s"
+    : "");
 
   const fb=$("furnaceBtn");
   setDisabled(fb, !r.furnace);
@@ -2235,7 +2304,6 @@ function render(){
     const hide = (rc.realm!==undefined && r.realm<rc.realm);
     if(e.hide!==hide){ e.hide=hide; e.row.style.display = hide ? "none" : ""; }
     setText(e.sub, recipeSub(e.key));
-    setText(e.note, recipeNote(e.key));
     const dis = !!canBrew(e.key);
     if(e.dis!==dis){ e.dis=dis; setDisabled(e.btn, dis); }
   }
@@ -2296,9 +2364,11 @@ function render(){
   }
 
   const b=bonus();
-  setHTML($("bonusLine"), "Draw x"+((1+b)*palaceMult()*handMult()*flowPenalty()).toFixed(2)+
+  /* drawMult() is the multiplier boundRate() is built from, deviation
+     included, so the headline number and the passive figure now agree. */
+  setHTML($("bonusLine"), "Draw x"+drawMult().toFixed(2)+
     " · focus x"+focusMult().toFixed(2)+
-    (deviationActive()? " · <b style='color:var(--cinnabar)'>deviation x0.50</b>":"")+
+    (deviationActive()? " <b style='color:var(--cinnabar)'>(deviation x0.50 already applied)</b>":"")+
     (golden ? " <b style='color:var(--accent)'>· palace alignment</b>"
      : b>=0.5? " <b style='color:var(--accent)'>· vessel complete +50%</b>"
       : b>0 ? " <b style='color:var(--accent)'>· lower channel +25%</b>"
@@ -2369,16 +2439,14 @@ function wire(){
          save(); render(); }},
        {label:"Keep it", cls:"ghost", fn:()=>closeModal(true)}]);
   });
+  /* ui.modalLocked is the whole story now (R4). The old handler also
+     tested the screen and the action count, which happened to cover the
+     one dialog that was missing its lock. */
   document.addEventListener("keydown", e=>{
     const k = (e.key||"").toLowerCase();
     if(k==="g" && ui.screen==="play") gather();
     if(k==="b" && S.run.furnace && ui.screen==="play") toggleFurnace();
-    if(k==="escape" && ui.modal && !ui.modalLocked
-       && ui.screen!=="trib-prep" && ui.screen!=="trib-run"
-       && $("modalActions").children.length){
-      closeModal();
-      if(ui.screen==="modal") ui.screen="play";
-    }
+    if(k==="escape" && ui.modal && !ui.modalLocked) closeModal();
   });
   window.addEventListener("beforeunload", save);
 
@@ -2405,11 +2473,16 @@ function boot(){
   buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildCondenseUI();
   buildField(); measureField();
   wire(); renderLog(); render();
+  if(loadNote){ toast(loadNote); log(loadNote, "bad"); }
   setText($("buildLine"), "v"+VERSION);
   setProp($("buildLine"), "title", "One screen · no offline · the Golden Core is the last realm built");
   if(!S.seenIntro){
     S.seenIntro=true; save();
     ui.screen="modal";
+    /* Locked (R4): the first log line is written by Begin, and an Escape
++       used to close the dialog before it could run. The Begin handler must
++       force-close: a locked dialog ignores an unforsed closeModal(), and
++       the overlay would then cover a sim that is already running. */
     modal("First Breath", "Awakening",
       "<p>A cave above the river. One candle. Eighty years.</p>"+
       "<p>Qi is in everything - the stone, the rain, the dead air of this cave. "+
@@ -2417,8 +2490,8 @@ function boot(){
       "<p>Some of it comes to you on its own. Most of it hangs in the air, and "+
       "hangs for only a few seconds. What you take with your hand, you keep.</p>"+
       "<p class='quote'>Breathe. The mountain is patient. You are not.</p>",
-      [{label:"Begin", cls:"accent", fn:()=>{ closeModal(); ui.screen="play";
-        log("A cave above the river. One candle. Eighty years.","hi"); }}]);
+      [{label:"Begin", cls:"accent", fn:()=>{ closeModal(true); ui.screen="play";
+        log("A cave above the river. One candle. Eighty years.","hi"); }}], true);
   } else if(S.run.closed){
     ui.screen="ending";
     showEnding(S.run.closed);
