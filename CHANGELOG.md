@@ -92,3 +92,69 @@
 - Version bumped in the header comment, `<title>`, `#buildLine` and `VERSION`. No DOM, no JS
   behaviour and no save shape changed beyond the function that was missing. A 0.4.3 save loads
   as-is.
+
+## 0.4.5 — The alarm that rang with no fire
+
+Five defects, none of them in the same place. Four were the interface reporting
+something that was not true; one was a screen the sim could not leave.
+
+- `impurityBlock()` answered from `S.run.impurity` alone and knew nothing about
+  whether the current layer is sealed, but `spendAndAdvance()` has no impurity
+  gate: impurity closes a sealed wall, not an open layer. At 99 impurity every
+  unsealed layer still advanced, and three readers inherited the wrong answer —
+  `#impurityWrap` took the `.blocked` class and painted the ledger cinnabar,
+  `impurityHint()` appended "BLOCKED - no wall opens above 70", and the crossing
+  toast said "no breakthrough will open". Each now describes the rule as built:
+  `impurityBlock()` returns `null` when `sealKind()` is null, the class is
+  `isBott() && r.impurity>=IMPURITY_BLOCK`, and the toast reads "no sealed layer
+  will open". No gate's answer changed — `sealGateWhy()`, `sealBlocked()`,
+  `gateReason()` and the sealed-layer dialog all already sit behind a
+  `sealDef()` test, which is why scoping the function in one place fixes the
+  panel without touching a wall.
+
+- `#brewText` was cached on `ui._brewKey`, holding the recipe key or `null`. But
+  the string is built from two facts: which recipe is in the furnace, and whether
+  the furnace exists at all. `null` meant two different things — "nothing
+  brewing" and "nothing brewing, and the furnace is still locked" — and two
+  meanings cannot share one key. A life that died mid-brew, or a full erase, left
+  "Refining Qi-Gathering Pill..." painted over a cold furnace until the next brew
+  began. The key is now the whole state the string depends on: `"locked"` when
+  there is no furnace, `null` when there is one and nothing is in it. The cache
+  cannot go stale, and no caller has to remember to invalidate it (R6/R8). The
+  erase handler resets `_brewKey` to `undefined` rather than `null`, so it does
+  not claim a cache entry that was never made.
+
+- A crossing was paid for before anyone asked whether the far side exists.
+  `enterRealm()` bounds-checks and returns `false` — that guard arrived in 0.4.4
+  — but all three call sites spent first and asked second. `spendAndAdvance()`
+  moved qi and granted years and only then called it; `attempt()` spent a
+  Foundation Pill and the layer's qi, rolled the dice, and only then called it;
+  `finishTrib()` closed the judgement dialog and granted years and only then
+  called it. Each is now preceded by a question that writes nothing.
+  `canEnterRealm(n)` is that question: it reads `REALMS` and returns a boolean,
+  so a refusal costs the player nothing (R2). The pill is back in the hand, the
+  qi is back in the body, and the years were never spent. `enterRealm()` keeps
+  its own bounds check as the owner's invariant; it is now unreachable from a
+  caller that has not asked.
+
+- `finishTrib()` was the worst of the three. If `enterRealm()` failed it returned
+  from a screen with no way out — the modal was already force-closed,
+  `resetTrib()` had already run, and `ui.screen` was `"trib-run"` with
+  `ui.tribRun` null: no tick, no buttons, no recovery short of a reload
+  (R3/R4). The far side is now checked before the dialog closes and before a
+  single year moves. A refusal hands the player back a screen they can act from
+  and says so in the Dao Record.
+
+- Two dead or stale reads. `openBreakthrough()` declared
+  `const blocked = sealBlocked()` and nothing read it — the body uses
+  `blockWhy`, the CTA uses `gateWhy` — deleted (R6); `sealBlocked()` still has
+  its reader in `render()`. And `load()` repaired a save with no readable
+  `years` to a bare `80`, quietly refunding the Root of Life tiers the player
+  paid karma for; `out.perks` is filled in above that line, so the repair now
+  reads `80 + PERKS.life.tiers[out.perks.life-1]`, the same table `freshLife()`
+  consults (R5).
+
+- Version bumped in the header comment, `<title>`, `#buildLine`, the script
+  banner and `VERSION`. No DOM changed, and no save shape changed — `v:1`
+  throughout. A 0.4.4 save loads as-is; the only value a load now repairs
+  differently is `years`, and it repairs it more generously than before.

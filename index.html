@@ -2,8 +2,25 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.4.4
+  Version 0.4.5
   Single file. No dependencies. No networking. LocalStorage.
+
+  0.4.5 FIXES
+  - openBreakthrough() carried a `blocked` local that nothing read (R6).
+  - #brewText was cached on the recipe key alone, but the text also depends
+    on the furnace. A new life or a full erase could therefore leave
+    "Refining ..." painted over a furnace that is gone. The cache key is now
+    the whole state the string is built from, so no caller has to remember
+    to invalidate it (R6/R8).
+  - A crossing into a realm this build has not built is now refused BEFORE a
+    pill, a point of qi or a single year moves (R2), and finishTrib() returns
+    the player to a screen they can act from if the far side is somehow
+    missing, instead of closing the dialog behind them (R3/R4).
+  - Impurity is only reported as BLOCKED where a seal actually exists.
+    spendAndAdvance() has no impurity gate, so an open layer never was
+    blocked and the panel no longer claims it was (R7).
+  - A save with no `years` field is repaired to 80 + the Root of Life bonus,
+    not to a bare 80 (R5).
 
   CODING RULES - follow these on every change to this file
   ---------------------------------------------------------------------
@@ -43,7 +60,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.4.4</title>
+<title>Nine Tribulations · v0.4.5</title>
 <style>
 :root{
   --paper:#efe6d2;
@@ -600,7 +617,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.4.4</span>
+    <span id="buildLine">v0.4.5</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -619,14 +636,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.4.4
+   NINE TRIBULATIONS, version 0.4.5
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.4.4";
+const VERSION = "0.4.5";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -911,7 +928,11 @@ function load(){
   run.motesTaken      = intNum(src.motesTaken, 0);
   run.motesLost       = intNum(src.motesLost, 0);
 
-  run.years     = num(src.years, 80);
+  /* A save with no readable `years` is a damaged save. Repairing it to a bare
+     80 quietly refunded the Root of Life tiers the player paid karma for, and
+     freshLife(S) grants them (R5, 0.4.5). out.perks is filled in above, so the
+     same table freshLife() reads is available here. */
+  run.years = num(src.years, 80 + (PERKS.life.tiers[out.perks.life-1] || 0));
   run.deviation = Math.max(0, num(src.deviation, 0));
   run.gatherCd  = Math.max(0, num(src.gatherCd, 0));
   run.gardenT   = Math.max(0, num(src.gardenT, 0));
@@ -1076,12 +1097,18 @@ function odds(){
     d.odds - impurityPenalty()/100 + PERKS.hand.oddsPerTier*S.perks.hand + palaceOdds()));
 }
 
+/* Impurity closes a SEALED layer and nothing else. spendAndAdvance() has no
+   impurity gate, so an open layer advances at 95 impurity - and neither this
+   function, the ledger panel nor #impurityHint may claim otherwise (R7).
+   Every caller except impurityHint() already sits behind a `sealDef()` test,
+   so scoping it here fixes the panel and cannot change a gate's answer. */
 function impurityBlock(){
   const d = sealDef();
+  if(!d) return null;
   const n = Math.round(S.run.impurity);
   if(n > IMPURITY_BLOCK)
     return "The body is too fouled to open a wall ("+n+"/"+IMPURITY_BLOCK+")";
-  if(d && d.maxImpurity!==undefined && n > d.maxImpurity)
+  if(d.maxImpurity!==undefined && n > d.maxImpurity)
     return "This gate admits only a body at or below "+d.maxImpurity+" ("+n+")";
   return null;
 }
@@ -1404,7 +1431,9 @@ function changeImpurity(delta){
   }
   if(before<IMPURITY_BLOCK && now>=IMPURITY_BLOCK){
     log("Too fouled to open a wall. Refine a Pill of Clarity.", "bad");
-    toast("Impurity over "+IMPURITY_BLOCK+" - no breakthrough will open.");
+    /* "no breakthrough" was false on an open layer, where the wall does
+       open. Sealed layers are the thing impurity closes (R7, 0.4.5). */
+    toast("Impurity over "+IMPURITY_BLOCK+" - no sealed layer will open.");
   }
   if(before<IMPURITY_MAX && now>=IMPURITY_MAX){
     log("The body will take no more. Refine a Pill of Clarity.", "bad");
@@ -1468,17 +1497,13 @@ function advance(){
   if(isBott()){ openBreakthrough(); return; }
   spendAndAdvance();
 }
-/* Crossing into a new realm is the only thing that moves S.run.realm and
-   the only thing that resets the layer counter, so both spendAndAdvance()
-   and finishTrib() go through here and nowhere else (R2). Impurity is the
-   body's, not the realm's, so nothing is purged on the way in. A target
-   this build has not built is refused out loud (R7) rather than written:
-   the Golden Core is the last realm, and the last call site that can ask
-   for a fifth one is a save repaired by load() into a corner. 0.4.3:
-   enterRealm() was called in two places and never written, so the first
-   realm breakthrough died on a ReferenceError. */
+/* Can this life cross into realm n? A pure question: it reads the build's
+   realm table and writes nothing, so a caller may ask BEFORE it spends (R2).
+   0.4.5: every crossing call site asks this first, so a refusal costs the
+   player nothing and no screen is left behind a closed dialog. */
+function canEnterRealm(n){ return (n>=0 && n<REALMS.length); }
 function enterRealm(n){
-  if(!(n >= 0 && n < REALMS.length)){
+  if(!canEnterRealm(n)){
     toast("There is no realm past the Golden Core in this build.");
     return false;
   }
@@ -1488,13 +1513,20 @@ function enterRealm(n){
 }
 function spendAndAdvance(){
   const cost = layerCost();
-  if(!pay({ qi:cost })) return;
   /* Named `realm`, not `r`: `r` is S.run in render() and across half the
     file, and a run has no layers field. Shadowing it here is exactly how
     the layer readout came to read r.layers. */
   const realm = R();
+  const crossedRealm = (S.run.layer >= realm.layers);
+  /* The destination is known before anything moves. A crossing with no far
+     side refuses out loud and spends nothing - the qi, the years and the
+     rushed tally all stay in the player's hands (R2/R7, 0.4.5). */
+  if(crossedRealm && !canEnterRealm(S.run.realm+1)){
+    toast("There is no realm past the Golden Core in this build.");
+    return;
+  }
+  if(!pay({ qi:cost })) return;
   const wasSecondRealm = (S.run.realm===1);
-  const crossedRealm   = (S.run.layer >= realm.layers);
   const granted = realm.years * yearsPerLayerMult();
 
   grantYears(granted);
@@ -1506,6 +1538,8 @@ function spendAndAdvance(){
 
   if(crossedRealm){
     /* No purge. Impurity is the BODY's, not the realm's. */
+    /* Unreachable now: canEnterRealm() was answered above. enterRealm()
+       keeps its own bounds check as the owner's invariant (R2). */
     if(!enterRealm(S.run.realm+1)) return;
     log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
         "). +"+fmtY(granted)+" years.", "hi");
@@ -1578,7 +1612,6 @@ function openBreakthrough(){
   const requireLine = sealRequireText(d);
   const have = S.run.pills[need];
   const pillName = pillNameFor(need);
-  const blocked = sealBlocked();
   const blockWhy = impurityBlock();
   const gateWhy = sealGateWhy();
   const bargainWhy = bargainReady();
@@ -1658,11 +1691,18 @@ function attempt(fromModal){
   const d = sealDef(); if(!d) return;
   const why = sealGateWhy();
   if(why){ toast(why); return; }
+  const kind = sealKind();
+  /* The Foundation gate is the only crossing out of the Third Realm, and it
+     was the one place a pill and a stack of qi were spent before anyone
+     asked whether the far side exists. Ask first, spend second (R2/R7). */
+  if(kind==="tribulation" && !canEnterRealm(S.run.realm+1)){
+    toast("There is no realm past the Golden Core in this build.");
+    return;
+  }
   const cost = layerCost();
   if(!spendPill(d.pill)){ toast("The key is gone."); return; }
 
   if(Math.random() < odds()){
-    const kind = sealKind();
     if(kind==="tribulation"){
       /* finishTrib() counts this gate, so it is not counted here. */
       if(!pay({ qi:cost })){ toast("The gate would not open."); return; }
@@ -1777,6 +1817,20 @@ function tickTrib(dt){
   if(t.shield <= 0){ failTrib(t); return; }
 }
 function finishTrib(t){
+  /* Checked before the judgement dialog closes and before a single year is
+     granted. Closing the dialog and then failing to enter the realm left the
+     sim on "trib-run" with ui.tribRun null: no tick, no buttons, no way out
+     but a reload (R3/R4, 0.4.5). The player is handed back a screen they can
+     act from, and told what happened. */
+  if(!canEnterRealm(S.run.realm+1)){
+    closeModal(true);
+    resetTrib();
+    ui.screen = "play";
+    log("The thunder spent itself against a door this build does not have.", "bad");
+    toast("There is no realm past the Golden Core in this build.");
+    save();
+    return;
+  }
   closeModal(true);
   resetTrib();
   if(t.defy) S.run.defied = true;
@@ -2270,7 +2324,10 @@ function render(){
   setStyle($("impurityFill"), "width", ipct+"%");
   setText($("impurityNow"), "impurity "+Math.round(r.impurity)+" / "+IMPURITY_MAX);
   setText($("impurityHint"), impurityHint());
-  setCls($("impurityWrap"), "blocked", r.impurity>=IMPURITY_BLOCK);
+  /* The class is named "blocked" and paints the ledger cinnabar, so it means
+     blocked: a sealed layer that impurity has shut. An open layer at 99 is
+     dirty but not blocked, and the red would be a false report (R7). */
+  setCls($("impurityWrap"), "blocked", isBott() && r.impurity>=IMPURITY_BLOCK);
 
   const strain = Math.round(r.impurity/IMPURITY_MAX*6);
   if(ui._strain!==strain){ ui._strain=strain;
@@ -2321,7 +2378,12 @@ function render(){
   }
 
   const brewing = !!r.brew;
-  const bKey = brewing ? r.brew.key : null;
+  /* The string is built from TWO facts - which recipe is in the furnace, and
+     whether the furnace exists at all - so the cache key has to be both. A
+     key of "recipe or null" made null mean two different things, and a fresh
+     life with no furnace re-rendered as "Refining ..." forever, because the
+     key never changed (R6/R8, 0.4.5). "locked" and null can no longer collide. */
+  const bKey = brewing ? r.brew.key : (r.furnace ? null : "locked");
   if(ui._brewKey !== bKey){
     ui._brewKey = bKey;
     setText($("brewText"), brewing
@@ -2440,7 +2502,9 @@ function wire(){
       [{label:"Erase", cls:"", fn:()=>{ try{
          localStorage.removeItem(LS); }catch(e){}
          S=defaultState(); S.seenIntro=true; ui.screen="play";
-         resetTrib(); clearField(); ui._strain=0; ui._accent=null; ui._brewKey=null;
+         /* undefined, not null: null is now the "cold furnace" key, and writing
+            it here would claim a cache entry that was never made. */
+         resetTrib(); clearField(); ui._strain=0; ui._accent=null; ui._brewKey=undefined;
          document.documentElement.style.setProperty("--strain","0");
          closeModal(true);
          buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildField(); measureField();
