@@ -57,3 +57,7 @@
 - `spendAndAdvance()`'s `const r = R()` is renamed `realm`. `r` names `S.run` in `render()` and across most of the file, and shadowing it there is how a readout came to name a field that is never written. Its only two references were `r.layers` and `r.years`.
 - `load()` remains the only place `run.layer` is validated, clamped to `REALMS[run.realm].layers` after `realm` is resolved. No field was added to the run.
 - No save shape changed. A 0.4.1 save loads as-is.
+
+## 0.4.3 — An unstamped summons
+
+- The cinnabar seal stamp in the top-right corner of every dialog is gone. It was drawn entirely by the `#modal::after` rule, so that rule is deleted, and the `padding-right:40px` on `#modal h3` goes with it — it existed only to keep a long heading clear of the stamp. No DOM, no save shape and no JS changed. A 0.4.2 save loads as-is.

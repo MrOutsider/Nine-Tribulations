@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.4.2
+  Version 0.4.3
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -43,7 +43,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.4.2</title>
+<title>Nine Tribulations · v0.4.3</title>
 <style>
 :root{
   --paper:#efe6d2;
@@ -435,17 +435,7 @@ button.mini.on{background:var(--ink);color:var(--paper-hi);border-color:var(--in
     inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--gold-soft),
     0 14px 40px rgba(15,10,5,.5);
 }
-/* The cinnabar seal stamp, top-right corner of every dialog. Decoration. */
-#modal::after{
-  content:"\5370"; /* seal */
-  position:absolute;top:12px;right:12px;width:27px;height:27px;
-  display:grid;place-items:center;
-  background:var(--cinnabar);color:#fff;font-size:15px;font-weight:700;
-  border-radius:3px;transform:rotate(6deg);opacity:.9;
-  box-shadow:0 1px 3px rgba(0,0,0,.3), inset 0 0 0 1.5px rgba(255,255,255,.35);
-  pointer-events:none;
-}
-#modal h3{margin:0 0 4px;font-size:1.25em;letter-spacing:.04em;padding-right:40px}
+#modal h3{margin:0 0 4px;font-size:1.25em;letter-spacing:.04em}
 #modal .sub{
   color:var(--gold);font-size:.76em;letter-spacing:.3em;text-transform:uppercase;
   margin-bottom:14px;padding-bottom:10px;
@@ -610,7 +600,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.4.2</span>
+    <span id="buildLine">v0.4.3</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -629,14 +619,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.4.2
+   NINE TRIBULATIONS, version 0.4.3
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
