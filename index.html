@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.3.1
+  Version 0.4.0
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -47,163 +47,198 @@
 
   0.3.0  The qi field
     Field  There is no longer a qi-per-second number that simply arrives.
-           Qi appears as MOTES hanging in the air around the figure. Each
-           draw is either BOUND - credited at once by boundRate(), never
-           touching the field - or LOOSE, which waits MOTE_LIFE seconds and
-           is worth something only if a hand reaches it first.
-           Two owners, nothing else: boundRate() for the bound lane,
-           tickField() for the loose lane, and absorbMote() as the single
-           function that spends a mote into qi (R2).
-    Input  CIRCULATE and breath() are gone. DRAW IN (Space), the figure
-           click and a click on any mote all reach absorbMote(), throttled
-           by the one ABSORB_CD owner exactly as breath() was in 0.2.2.
-           The keyboard path is kept on purpose, and the button is
-           disabled with a title that says why whenever the air is empty
-           (R7).
+           Qi appears as MOTES hanging in the air around the figure.
     Model  Income moved from one channel to two. drawRate() is motes per
-           second; moteValue() is qi per mote; gross income is the
-           product. Every old multiplier now names the channel it feeds:
-           vessel bonus, palace alignment, the hand perk and impurity feed
-           draw, and flowPenalty() and deviation cut draw only, so a
-           deviation costs a passive player everything and an active player
-           only the bound lane.
-    Nodes  NODES[i].qps became NODES[i].value on a compressed curve
-           (old sum 4095, new sum 1617), because a value axis multiplies
-           draw instead of adding to it. Costs are untouched, and palace
-           costs, pill prices and tribulation costs are untouched with
-           them: the rebalance was in the curve, not in the prices.
-           The "+1 breath" points are now focus points and read mote value.
-    Chain  Absorbing again inside CHAIN_WINDOW seconds builds a chain to
-           +50%. The chain lives in ui, not in the save: it is a sub-second
-           clock that means nothing across a reload, exactly as BREATH_CD
-           was in 0.2.2 (R5/R6).
-    Foul   Motes come in three kinds. A foul mote is worth triple and
-           leaves residue in the body when it is taken; letting it fade
-           costs nothing at all. The ledger of 0.2.5 finally has a lever
-           the player pulls every second, instead of one only at the
-           furnace - and the temptation is priced where it can be seen.
-    Cap    POOL_MAX slots. A draw that finds no free slot condenses into
-           the cheapest live mote, up to CONDENSE_MAX, and anything past
-           that is spilled and counted. A ceiling the player can read on
-           screen beats one discovered by losing (R7).
-    Count  run.motesTaken and run.motesLost are saved, validated in load()
-           and read by buildRecord(), so the work of the hand is in the Dao
-           Record and not only on the scene (R5/R6).
-    Save   Nothing else changed shape. Ownership is stored as booleans, so
-           renumbering node values needed no migration.
+           second; moteValue() is qi per mote.
+    Nodes  NODES[i].qps became NODES[i].value on a compressed curve.
+    Chain  Absorbing again inside CHAIN_WINDOW seconds builds a chain.
+    Foul   Motes come in three kinds. A foul mote is worth triple.
+    Cap    POOL_MAX slots. HAND_CAP read by fieldMeta.
+    Count  run.motesTaken and run.motesLost are saved and read.
 
   0.3.1  The hand, and only the hand
-    Input  The DRAW IN button, the figure click, the figure keydown and the
-           Space binding are gone, along with drawIn() and ABSORB_TIP. A
-           mote in the air is now the only interactive way to gain qi, and
-           it always was the path absorbMote() was built for: a click on
-           the mote reaches the one owner under the one ABSORB_CD throttle
-           (R2). Nothing about the bound lane or the loose lane moved.
-    Figure figureWrap is scenery again - no role, no tabindex, no pointer
-           affordance, no title. The render() lines that disabled and
-           titled the removed button are deleted with it (R6/R7).
-    Cap    HAND_CAP stays: fieldMeta still reads it, so the ceiling of the
-           hand is still on screen rather than discovered by losing (R6/R7).
-    Save   No shape changed. A 0.3.0 save loads as-is.
+    Input  The DRAW IN button, the figure click and the Space binding are
+           gone. A mote in the air is the only interactive way to gain qi.
+    Figure figureWrap is scenery again - no role, no tabindex, no affordance.
+
+  0.4.0  Ink on a scroll
+    Look   The whole sheet is now a scroll. Aged paper ground with a fixed
+           double frame around the page, gold corner marks on every panel,
+           a cinnabar seal stamp on dialogs, a brush-seal mark before every
+           panel heading, a serif display face, and a faint Dao watermark
+           behind the figure. The palette keeps its meaning - jade, gold,
+           cinnabar and violet still name realm, fortune and residue -
+           only the surface changed.
+    Ambient  A pointer-transparent canvas (#ambient) sits behind the page
+           and carries slow drifting gold dust and cinnabar embers. Every
+           absorbed mote and every ceremony fires a short particle burst
+           through it. The canvas is scenery: it reads no game state and
+           writes no game state, and it is skipped entirely when the OS
+           asks for reduced motion.
+    Field  Motes keep their transform-driven motion (R8) and gain a soft
+           pulse. No DOM behaviour changed; only CSS.
+    Dead   fx.ripple() had no caller and no matching CSS rule. Deleted
+           (R6). ceremony() still uses fx.flash() and ceremonySound().
+    Save   No shape changed. A 0.3.1 save loads as-is.
   =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.3.1</title>
+<title>Nine Tribulations · v0.4.0</title>
 <style>
 :root{
-  --paper:#f2ece0;
-  --paper-2:#e8e0d0;
-  --ink:#221f1c;
-  --ink-soft:#5a544c;
-  --ink-faint:#8d8578;
+  --paper:#efe6d2;
+  --paper-2:#e5d9be;
+  --paper-hi:#fbf6ea;
+  --ink:#241f19;
+  --ink-soft:#5b5244;
+  --ink-faint:#93876f;
   --jade:#5f8f74;
-  --gold:#a8823a;
-  --cinnabar:#9c3b2e;
+  --gold:#9c7a35;
+  --gold-soft:rgba(156,122,53,.35);
+  --cinnabar:#a03328;
   --violet:#6d5a8c;
   --accent:var(--jade);
-  --line:rgba(34,31,28,.18);
-  --shadow:0 2px 0 rgba(34,31,28,.08);
+  --line:rgba(60,50,34,.24);
+  --shadow:0 2px 0 rgba(60,45,20,.10);
   --fs:16px;
   /* Impurity tint of the scene backdrop. Written by render() only when the
      rounded tint step changes, never every frame. */
   --strain:0;
+  --font:"Iowan Old Style","Palatino Linotype",Palatino,"Songti SC","STSong",Georgia,"Times New Roman",serif;
 }
 body.big{--fs:18px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-family:var(--font);
   font-size:var(--fs);
   color:var(--ink);
   background:
-    radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.55), transparent 60%),
-    repeating-linear-gradient(0deg, rgba(0,0,0,.014) 0 2px, transparent 2px 4px),
+    radial-gradient(130% 90% at 50% -12%, rgba(255,252,240,.75), transparent 55%),
+    radial-gradient(120% 100% at 50% 115%, rgba(90,70,35,.14), transparent 55%),
+    repeating-linear-gradient(0deg, rgba(70,55,25,.02) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(90deg, rgba(70,55,25,.015) 0 3px, transparent 3px 7px),
     var(--paper);
   -webkit-tap-highlight-color:transparent;
 }
+/* The fixed scroll frame: a gold hairline inset around the whole page,
+   with a second darker line just inside it. Pure decoration, never
+   interactive (R8: written once by CSS, never touched by render()). */
+body::before{
+  content:"";position:fixed;inset:7px;pointer-events:none;z-index:45;
+  border:1px solid var(--gold-soft);border-radius:6px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.5), inset 0 0 34px rgba(90,65,25,.10);
+}
 button{font:inherit;color:inherit}
+
+/* ---------- ambient particle canvas (scenery, never state) ---------- */
+#ambient{position:fixed;inset:0;z-index:0;pointer-events:none}
 
 /* ---------- layout ---------- */
 #app{
-  max-width:1060px;margin:0 auto;padding:10px 12px 46px;
-  min-height:100%;display:flex;flex-direction:column;gap:10px;
+  position:relative;z-index:1;
+  max-width:1060px;margin:0 auto;padding:14px 16px 46px;
+  min-height:100%;display:flex;flex-direction:column;gap:12px;
 }
 header#hud{
-  display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
-  border-bottom:2px solid var(--line);padding-bottom:8px;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px 14px 12px;
+  border-top:2px solid var(--gold-soft);
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg, rgba(255,252,242,.65), rgba(255,252,242,0));
 }
-#realmName{font-size:1.15em;letter-spacing:.02em}
-#realmName small{color:var(--ink-soft);font-size:.72em;letter-spacing:.14em}
-#layerText{color:var(--ink-soft)}
+#realmName{
+  font-size:1.3em;letter-spacing:.04em;font-weight:700;
+  border-left:4px solid var(--cinnabar);padding-left:12px;line-height:1.1;
+}
+#realmName small{
+  display:block;color:var(--gold);font-size:.62em;letter-spacing:.28em;
+  text-transform:uppercase;font-weight:600;
+}
+#layerText{
+  color:var(--ink-soft);letter-spacing:.14em;text-transform:uppercase;
+  font-size:.78em;border:1px solid var(--line);border-radius:999px;padding:3px 12px;
+  background:rgba(255,255,255,.45);
+}
 .spacer{flex:1}
 #lifespan{
-  font-variant-numeric:tabular-nums;
-  border:1.5px solid var(--line);border-radius:999px;padding:3px 12px;
-  background:rgba(255,255,255,.5);white-space:nowrap;
+  font-variant-numeric:tabular-nums;letter-spacing:.04em;
+  border:1.5px solid var(--gold-soft);border-radius:4px;padding:4px 14px;
+  background:
+    radial-gradient(circle at 88% 50%, rgba(160,51,40,.12), transparent 60%),
+    rgba(255,255,255,.55);
+  white-space:nowrap;box-shadow:var(--shadow);
 }
 #lifespan.low{border-color:var(--cinnabar);color:var(--cinnabar);animation:pulse 1.6s infinite}
-@keyframes pulse{50%{background:rgba(156,59,46,.14)}}
+@keyframes pulse{50%{background:rgba(160,51,40,.14)}}
 
-main{display:grid;grid-template-columns:1fr;gap:10px}
+main{display:grid;grid-template-columns:1fr;gap:12px}
 main>*{min-height:0}
 @media(min-width:800px){main{grid-template-columns:1.05fr .95fr;align-items:start}}
 
+/* ---------- panels: the bordered scroll cards ---------- */
 .panel{
-  background:rgba(255,255,255,.45);
-  border:1.5px solid var(--line);border-radius:10px;padding:12px;
-  box-shadow:var(--shadow);
+  position:relative;
+  background:linear-gradient(180deg, rgba(255,252,243,.78), rgba(243,233,213,.72));
+  border:1px solid var(--line);border-radius:5px;padding:14px 14px 12px;
+  box-shadow:
+    inset 0 0 0 3px rgba(255,255,255,.30),
+    inset 0 0 0 4px var(--gold-soft),
+    0 2px 10px rgba(70,50,20,.10);
   overflow:hidden;
 }
-h2{
-  font-size:.78em;letter-spacing:.2em;text-transform:uppercase;
-  color:var(--ink-faint);margin:0 0 8px;font-weight:600;
+/* Gold corner marks, top-left and bottom-right; the inner double box-shadow
+   above completes the frame. */
+.panel::before,.panel::after{
+  content:"";position:absolute;width:16px;height:16px;pointer-events:none;
+  border:2px solid var(--gold);opacity:.75;
 }
+.panel::before{top:5px;left:5px;border-right:none;border-bottom:none;border-radius:3px 0 0 0}
+.panel::after{bottom:5px;right:5px;border-left:none;border-top:none;border-radius:0 0 3px 0}
+h2{
+  font-size:.76em;letter-spacing:.24em;text-transform:uppercase;
+  color:var(--ink-faint);margin:0 0 10px;font-weight:600;
+  display:flex;align-items:center;gap:8px;
+}
+h2::before{
+  content:"";width:9px;height:9px;flex:0 0 9px;background:var(--cinnabar);
+  border-radius:2px;transform:rotate(45deg);box-shadow:0 0 0 1px rgba(160,51,40,.3);
+}
+h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--gold-soft),transparent)}
 
 /* ---------- scene ---------- */
 #scene{
   position:relative;overflow:hidden;min-height:420px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  transition:background 1.2s ease;
+  transition:background 1.2s ease;border-radius:4px;
   background:
     radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%),
-    radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%);
+    radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%);
 }
-@media(max-width:560px){#scene{min-height:360px}}
+/* The Dao watermark: pure decoration behind the figure (R6: read by the
+   compositor only, like all CSS art in this file). */
+#scene::before{
+  content:"\9053"; /* Dao */
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  font-size:210px;line-height:1;color:rgba(36,31,25,.05);
+  pointer-events:none;z-index:0;user-select:none;
+}
+@media(max-width:560px){#scene{min-height:360px}#scene::before{font-size:150px}}
 #scene.r1{background:
   radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%),
-  radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
 #scene.r2{background:
   radial-gradient(80% 50% at 50% 90%, rgba(255,255,255,.7), transparent 70%),
   radial-gradient(60% 40% at 50% 30%, rgba(109,90,140,.28), transparent 70%),
-  radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
 #scene.r3{background:
   radial-gradient(70% 55% at 50% 85%, rgba(168,130,58,.28), transparent 72%),
   radial-gradient(80% 60% at 50% 35%, rgba(109,90,140,.34), transparent 74%),
-  radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
-/* The figure is scenery in 0.3.1. Motes are the only interactive thing in
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
+/* The figure is scenery. Motes are the only interactive thing in
    the scene, so the figure carries no cursor, focus ring or press state. */
 #figureWrap{
   width:190px;height:210px;display:grid;place-items:center;
@@ -211,10 +246,15 @@ h2{
 }
 #figure{width:100%;height:100%}
 #figure .body{fill:var(--ink);opacity:.88}
-#figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5}
+#figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5;
+  stroke-dasharray:4 7;animation:haloTurn 24s linear infinite}
+@keyframes haloTurn{to{stroke-dashoffset:220}}
 .readout{text-align:center;font-variant-numeric:tabular-nums;position:relative;z-index:1}
-.readout b{font-size:1.5em;display:block}
-.readout span{color:var(--ink-soft);font-size:.85em}
+.readout b{
+  font-size:1.7em;display:block;letter-spacing:.02em;
+  text-shadow:0 1px 0 rgba(255,255,255,.6);
+}
+.readout span{color:var(--ink-soft);font-size:.85em;letter-spacing:.05em}
 
 /* ---------- qi field ---------- */
 /* The field is a pointer-transparent layer over the scene. Only the motes
@@ -230,127 +270,152 @@ h2{
   color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35);
   pointer-events:auto;cursor:pointer;
   touch-action:none;user-select:none;-webkit-user-select:none;
-  border:1.5px solid rgba(255,255,255,.78);
+  border:1.5px solid rgba(255,255,255,.85);
   background:
-    radial-gradient(circle at 34% 30%, rgba(255,255,255,.92), rgba(255,255,255,0) 58%),
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
     var(--accent);
-  box-shadow:0 1px 6px rgba(0,0,0,.18);
+  box-shadow:0 1px 6px rgba(0,0,0,.22), inset 0 0 6px rgba(255,255,255,.25);
   transition:opacity .2s ease-out;
   will-change:transform;
+  animation:motePulse 2.4s ease-in-out infinite;
 }
-.mote.wilt{opacity:.42}
-.mote.gone{opacity:0}
+@keyframes motePulse{
+  50%{box-shadow:0 1px 6px rgba(0,0,0,.22), 0 0 12px 3px rgba(255,250,230,.40), inset 0 0 6px rgba(255,255,255,.3)}
+}
+.mote.wilt{opacity:.42;animation:none}
+.mote.gone{opacity:0;animation:none}
 .mote.m-dense{
   width:46px;height:46px;margin:-23px 0 0 -23px;font-size:.74em;
   background:
-    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.98), rgba(255,255,255,0) 58%),
     var(--gold);
-  box-shadow:0 0 0 2px rgba(168,130,58,.22), 0 1px 6px rgba(0,0,0,.18);
+  box-shadow:0 0 0 2px rgba(156,122,53,.30), 0 1px 6px rgba(0,0,0,.22), 0 0 14px 2px rgba(200,160,70,.35);
 }
 .mote.m-foul{
   background:
-    radial-gradient(circle at 34% 30%, rgba(255,255,255,.90), rgba(255,255,255,0) 58%),
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.92), rgba(255,255,255,0) 58%),
     var(--cinnabar);
-  box-shadow:0 0 0 2px rgba(156,59,46,.26), 0 1px 6px rgba(0,0,0,.2);
+  box-shadow:0 0 0 2px rgba(160,51,40,.32), 0 1px 6px rgba(0,0,0,.24), 0 0 12px 2px rgba(160,51,40,.30);
 }
-#fieldKey{display:flex;gap:12px;flex-wrap:wrap;font-size:.78em;color:var(--ink-faint);margin-top:6px}
+#fieldKey{display:flex;gap:14px;flex-wrap:wrap;font-size:.78em;color:var(--ink-faint);margin-top:8px;letter-spacing:.03em}
 #fieldKey .key{display:inline-flex;align-items:center;gap:5px}
-#fieldKey i{width:11px;height:11px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.15)}
+#fieldKey i{width:11px;height:11px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.18);box-shadow:0 0 5px rgba(0,0,0,.12)}
 #fieldKey .k-loose i{background:var(--accent)}
 #fieldKey .k-dense i{background:var(--gold)}
 #fieldKey .k-foul i{background:var(--cinnabar)}
-#fieldMeta{font-size:.8em;color:var(--ink-faint);margin-top:4px;font-variant-numeric:tabular-nums}
+#fieldMeta{font-size:.8em;color:var(--ink-faint);margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:.03em}
 
 /* ---------- progress ---------- */
 #barOuter{
-  height:16px;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;
-  background:rgba(255,255,255,.6);position:relative;
+  height:15px;border:1px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(60,50,34,.12);position:relative;
+  box-shadow:inset 0 1px 3px rgba(60,40,10,.22);
 }
-#barFill{height:100%;width:0%;background:var(--accent);transition:width .12s linear}
-#barOuter.sealed #barFill{background:var(--cinnabar)}
-#barLabel{font-size:.8em;color:var(--ink-soft);margin-top:5px;display:flex;justify-content:space-between;gap:8px}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#barFill{
+  height:100%;width:0%;background:linear-gradient(90deg, rgba(255,255,255,.30), rgba(255,255,255,0) 45%), var(--accent);
+  transition:width .12s linear;box-shadow:0 0 8px rgba(0,0,0,.10);
+}
+#barOuter.sealed #barFill{background:linear-gradient(90deg, rgba(255,255,255,.22), rgba(255,255,255,0) 45%), var(--cinnabar)}
+#barLabel{font-size:.8em;color:var(--ink-soft);margin-top:5px;display:flex;justify-content:space-between;gap:8px;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* Brush-ink action buttons: dark lacquer with a gold hairline inside. */
 button.act{
-  flex:1 1 150px;min-height:48px;padding:10px 14px;cursor:pointer;
-  border:2px solid var(--ink);border-radius:8px;background:var(--ink);color:var(--paper);
-  letter-spacing:.06em;font-weight:600;transition:transform .08s, opacity .2s;
+  flex:1 1 150px;min-height:50px;padding:11px 16px;cursor:pointer;
+  border:1px solid #16120e;border-radius:4px;
+  background:linear-gradient(180deg,#332b22,#221c15);
+  color:var(--paper-hi);
+  letter-spacing:.14em;font-weight:600;font-size:.92em;
+  box-shadow:inset 0 0 0 1px rgba(156,122,53,.40), var(--shadow);
+  transition:transform .08s, opacity .2s, box-shadow .2s;
 }
-button.act:hover:not(:disabled){transform:translateY(-1px)}
-button.act.ghost{background:transparent;color:var(--ink)}
+button.act:hover:not(:disabled){transform:translateY(-1px);box-shadow:inset 0 0 0 1px rgba(200,165,85,.6), 0 3px 8px rgba(60,40,10,.25)}
+button.act.ghost{
+  background:rgba(255,255,255,.45);color:var(--ink);
+  border:1.5px solid var(--ink);box-shadow:var(--shadow);
+}
 button.act:disabled{opacity:.35;cursor:not-allowed}
 button.act.ready{
-  background:var(--accent);border-color:var(--accent);color:#fff;
+  background:linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--accent);
+  border-color:rgba(0,0,0,.35);color:#fff;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 3px var(--gold-soft);
   animation:ready 1.5s infinite;
 }
-@keyframes ready{50%{box-shadow:0 0 0 6px rgba(0,0,0,.05)}}
+@keyframes ready{50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 7px rgba(156,122,53,.14)}}
 button.mini{
-  border:1.5px solid var(--line);background:rgba(255,255,255,.6);
-  border-radius:6px;padding:5px 10px;cursor:pointer;font-size:.85em;
+  border:1px solid var(--line);border-radius:3px;
+  background:linear-gradient(180deg, rgba(255,255,255,.75), rgba(240,230,210,.65));
+  padding:5px 11px;cursor:pointer;font-size:.85em;letter-spacing:.03em;
+  box-shadow:var(--shadow);
 }
-button.mini:hover:not(:disabled){border-color:var(--ink)}
+button.mini:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft), var(--shadow)}
 button.mini:disabled{opacity:.4;cursor:not-allowed}
-button.mini.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+button.mini.on{background:var(--ink);color:var(--paper-hi);border-color:var(--ink)}
 
 /* ---------- impurity ledger (every realm) ---------- */
-#impurityWrap{margin-top:10px}
+#impurityWrap{margin-top:12px}
 #impurityWrap.blocked #impurityLabel{color:var(--cinnabar)}
 #impurityBar{
-  height:10px;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;
-  background:rgba(255,255,255,.6);
+  height:9px;border:1px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(60,50,34,.12);box-shadow:inset 0 1px 2px rgba(60,40,10,.2);
 }
-#impurityFill{height:100%;width:0;background:var(--cinnabar);transition:width .2s linear}
+#impurityFill{height:100%;width:0;background:linear-gradient(90deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--cinnabar);transition:width .2s linear}
 #impurityLabel{
   font-size:.8em;color:var(--ink-soft);margin-top:5px;
   display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  letter-spacing:.03em;font-variant-numeric:tabular-nums;
 }
 #impurityNote{font-size:.8em;color:var(--ink-faint);margin-top:5px}
 
 /* ---------- condensing stance ---------- */
 #condenseRow{
   display:flex;gap:8px;flex-wrap:wrap;align-items:center;
-  margin-top:10px;font-size:.85em;
+  margin-top:12px;font-size:.85em;
 }
 
 /* ---------- meridian ---------- */
 #meridianWrap{position:relative;min-height:100px}
 #meridianWrap[hidden]{display:none}
 #spine{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#spine path{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round}
+#spine path{fill:none;stroke:var(--gold-soft);stroke-width:2;stroke-linecap:round;stroke-dasharray:2 5}
 #spine path.lit{stroke:var(--accent);opacity:.75}
 #nodeList{display:flex;flex-direction:column;gap:6px;position:relative}
 .node{
   display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:10px;
-  width:100%;text-align:left;padding:7px 10px;cursor:pointer;
-  border:1.5px solid var(--line);border-radius:999px;background:rgba(255,255,255,.55);
+  width:100%;text-align:left;padding:7px 12px;cursor:pointer;
+  border:1px solid var(--line);border-radius:3px;
+  background:linear-gradient(180deg, rgba(255,255,255,.65), rgba(243,233,213,.55));
+  transition:border-color .15s, box-shadow .15s;
 }
-.node:hover:not(:disabled){border-color:var(--ink)}
+.node:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft)}
 .node:disabled{opacity:.55;cursor:not-allowed}
-.node.owned{border-color:var(--accent);background:rgba(95,143,116,.14)}
+.node.owned{border-color:var(--accent);background:rgba(95,143,116,.15);box-shadow:inset 0 0 0 1px rgba(95,143,116,.3)}
 .node .dot{
   width:16px;height:16px;border-radius:50%;border:2px solid var(--ink-soft);justify-self:center;
 }
-.node.owned .dot{background:var(--accent);border-color:var(--accent)}
+.node.owned .dot{background:var(--accent);border-color:var(--accent);box-shadow:0 0 6px rgba(95,143,116,.5)}
 .node .nm{display:flex;flex-direction:column;line-height:1.15}
-.node .cost{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:.9em}
+.node .cost{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:.9em;color:var(--ink-soft)}
 .node.milestone{border-style:dashed}
 
 /* ---------- golden core palaces (Fourth Realm) ---------- */
 #palaceWrap[hidden]{display:none}
-#palaceSummary{font-size:.85em;color:var(--ink-soft);margin-bottom:8px;line-height:1.4}
+#palaceSummary{font-size:.85em;color:var(--ink-soft);margin-bottom:8px;line-height:1.5}
 #palaceGrid{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;position:relative;
 }
 .palace{
   display:flex;flex-direction:column;align-items:flex-start;gap:4px;
   min-height:84px;text-align:left;padding:9px;cursor:pointer;
-  border:1.5px solid var(--line);border-radius:10px;background:rgba(255,255,255,.55);
+  border:1px solid var(--line);border-radius:4px;
+  background:linear-gradient(180deg, rgba(255,255,255,.65), rgba(243,233,213,.55));
+  transition:border-color .15s, box-shadow .15s;
 }
-.palace:hover:not(:disabled){border-color:var(--ink)}
+.palace:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft)}
 .palace:disabled{opacity:.55;cursor:not-allowed}
-.palace.owned{border-color:var(--accent);background:rgba(109,90,140,.14)}
-.palace.lineReady{box-shadow:inset 0 0 0 2px rgba(95,143,116,.40)}
-.palace .cell{font-size:.72em;letter-spacing:.14em;color:var(--ink-faint)}
-.palace .nm{font-weight:600;line-height:1.1}
+.palace.owned{border-color:var(--accent);background:rgba(109,90,140,.15)}
+.palace.lineReady{box-shadow:inset 0 0 0 2px rgba(95,143,116,.45)}
+.palace .cell{font-size:.72em;letter-spacing:.14em;color:var(--gold);font-weight:700}
+.palace .nm{font-weight:700;line-height:1.1}
 .palace .eff,.palace .cost{font-size:.82em;color:var(--ink-soft);line-height:1.25}
 .palace.owned .cost{color:var(--ink)}
 @media(max-width:430px){
@@ -363,57 +428,87 @@ button.mini.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .res b{font-size:1.1em}
 .recipe{
   display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;
-  border-top:1px dashed var(--line);padding:8px 0;
+  border-top:1px dashed var(--gold-soft);padding:8px 0;
 }
 .recipe:first-of-type{border-top:0}
 .recipe .meta{font-size:.85em;color:var(--ink-soft)}
 .recipe .note{color:var(--gold)}
 #brewBox{margin-top:8px;font-size:.85em;color:var(--ink-soft)}
-#brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px}
+#brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px;background:rgba(60,50,34,.10)}
 #brewBar[hidden]{display:none}
-#brewFill{height:100%;width:0;background:var(--gold)}
-#furnacePanel{margin-top:10px;border-top:2px solid var(--line);padding-top:10px}
+#brewFill{height:100%;width:0;background:linear-gradient(90deg, rgba(255,255,255,.3), rgba(255,255,255,0) 50%), var(--gold)}
+#furnacePanel{margin-top:10px;border-top:2px solid var(--gold-soft);padding-top:10px}
 #furnacePanel[hidden]{display:none}
 
 /* ---------- log ---------- */
 #log{
-  display:flex;flex-direction:column;gap:5px;font-size:.88em;line-height:1.45;
+  display:flex;flex-direction:column;gap:5px;font-size:.88em;line-height:1.5;
   max-height:11em;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;
 }
-#log p{margin:0;color:var(--ink-soft);border-left:2px solid var(--line);padding-left:9px}
-#log p.hi{color:var(--ink);border-left-color:var(--accent)}
+#log p{margin:0;color:var(--ink-soft);border-left:2px solid var(--gold-soft);padding-left:10px}
+#log p.hi{color:var(--ink);border-left:3px solid var(--accent);font-weight:600}
 #log p.bad{color:var(--cinnabar);border-left-color:var(--cinnabar)}
 #logMeta{font-size:.78em;color:var(--ink-faint);margin-top:6px}
 
-/* ---------- modal ---------- */
+/* ---------- modal: an imperial summons on paper ---------- */
 #overlay{
-  position:fixed;inset:0;background:rgba(28,25,22,.55);
-  display:grid;place-items:center;padding:16px;z-index:50;
+  position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:18px;
+  background:
+    radial-gradient(90% 90% at 50% 50%, rgba(28,22,14,.45), rgba(20,16,10,.72));
 }
 #overlay[hidden]{display:none}
 #modal{
+  position:relative;
   max-width:520px;width:100%;max-height:88vh;overflow:auto;
-  background:var(--paper);border:2px solid var(--ink);border-radius:12px;padding:20px;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(255,255,255,.6), transparent 60%),
+    var(--paper);
+  border:2px solid var(--ink);border-radius:4px;padding:22px 20px 18px;
+  box-shadow:
+    inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--gold-soft),
+    0 14px 40px rgba(15,10,5,.5);
 }
-#modal h3{margin:0 0 4px;font-size:1.2em;letter-spacing:.03em}
-#modal .sub{color:var(--ink-faint);font-size:.8em;letter-spacing:.2em;margin-bottom:12px}
-#modalBody{line-height:1.55}
+/* The cinnabar seal stamp, top-right corner of every dialog. Decoration. */
+#modal::after{
+  content:"\5370"; /* seal */
+  position:absolute;top:12px;right:12px;width:27px;height:27px;
+  display:grid;place-items:center;
+  background:var(--cinnabar);color:#fff;font-size:15px;font-weight:700;
+  border-radius:3px;transform:rotate(6deg);opacity:.9;
+  box-shadow:0 1px 3px rgba(0,0,0,.3), inset 0 0 0 1.5px rgba(255,255,255,.35);
+  pointer-events:none;
+}
+#modal h3{margin:0 0 4px;font-size:1.25em;letter-spacing:.04em;padding-right:40px}
+#modal .sub{
+  color:var(--gold);font-size:.76em;letter-spacing:.3em;text-transform:uppercase;
+  margin-bottom:14px;padding-bottom:10px;
+  border-bottom:1px solid var(--gold-soft);
+}
+#modalBody{line-height:1.6}
 #modalBody p{margin:0 0 9px}
 #modalBody ul{margin:0 0 10px;padding-left:20px}
 #modalBody .warn{color:var(--cinnabar)}
 #modalBody .ok{color:var(--jade)}
 #modalBody .quote{
-  font-style:italic;color:var(--ink-soft);border-left:3px solid var(--line);
+  font-style:italic;color:var(--ink-soft);border-left:3px solid var(--cinnabar);
   padding-left:12px;margin:12px 0;
 }
-#modalBody .big-num{font-size:1.5em;font-variant-numeric:tabular-nums}
-#modalActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+#modalBody .big-num{font-size:1.5em;font-variant-numeric:tabular-nums;font-weight:700}
+#modalActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px dashed var(--gold-soft)}
 #modalActions button{
-  flex:1 1 140px;min-height:46px;border-radius:8px;cursor:pointer;
-  border:2px solid var(--ink);background:var(--ink);color:var(--paper);font-weight:600;
+  flex:1 1 140px;min-height:46px;border-radius:4px;cursor:pointer;
+  border:1px solid #16120e;
+  background:linear-gradient(180deg,#332b22,#221c15);
+  color:var(--paper-hi);font-weight:600;letter-spacing:.06em;
+  box-shadow:inset 0 0 0 1px rgba(156,122,53,.40), var(--shadow);
 }
-#modalActions button.ghost{background:transparent;color:var(--ink)}
-#modalActions button.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+#modalActions button.ghost{
+  background:rgba(255,255,255,.5);color:var(--ink);border:1.5px solid var(--ink);box-shadow:var(--shadow);
+}
+#modalActions button.accent{
+  background:linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--accent);
+  border-color:rgba(0,0,0,.35);color:#fff;
+}
 #modalActions button:disabled{opacity:.4;cursor:not-allowed}
 
 /* ---------- flash / ceremony ---------- */
@@ -422,21 +517,24 @@ button.mini.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 @keyframes flash{0%{opacity:.85}20%{opacity:.1}100%{opacity:0}}
 #toast{
   position:fixed;left:50%;bottom:58px;transform:translateX(-50%);
-  background:var(--ink);color:var(--paper);padding:8px 14px;border-radius:8px;
-  font-size:.88em;opacity:0;transition:opacity .3s;z-index:70;pointer-events:none;max-width:90vw;
+  background:var(--ink);color:var(--paper-hi);padding:9px 16px;border-radius:4px;
+  font-size:.88em;letter-spacing:.03em;opacity:0;transition:opacity .3s;z-index:70;pointer-events:none;max-width:90vw;
+  border:1px solid var(--gold-soft);box-shadow:0 4px 14px rgba(15,10,5,.35);
 }
-#toast.show{opacity:.95}
+#toast.show{opacity:.96}
 
 footer#foot{
   position:sticky;bottom:0;z-index:5;margin-top:auto;
   display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;
-  border-top:1.5px solid var(--line);padding-top:8px;color:var(--ink-faint);font-size:.78em;
-  background:linear-gradient(to bottom, rgba(242,236,224,.90), var(--paper) 38%);
+  border-top:1px solid var(--gold-soft);padding-top:8px;color:var(--ink-faint);font-size:.78em;
+  background:linear-gradient(to bottom, rgba(239,230,210,.0), var(--paper) 45%);
+  letter-spacing:.05em;
 }
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
 <body>
+<canvas id="ambient" aria-hidden="true"></canvas>
 <div id="app">
 
   <header id="hud">
@@ -500,7 +598,7 @@ footer#foot{
     </section>
 
     <!-- ============ RIGHT: MERIDIAN + RESOURCES ============ -->
-    <div style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-direction:column;gap:12px">
       <section class="panel">
         <h2 id="progressionTitle">Conception Vessel - twelve channels</h2>
         <div id="meridianWrap">
@@ -545,7 +643,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.3.1</span>
+    <span id="buildLine">v0.4.0</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -564,14 +662,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.3.1
+   NINE TRIBULATIONS, version 0.4.0
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -600,9 +698,6 @@ const REALMS = [
     accent:"#6d5a8c", seals:{4:"plain",9:"summit"}, condense:false }
 ];
 
-/* The value axis replaced the old qi-per-second axis. A mote's worth is
-   multiplied by draw rate, so the numbers are compressed: the old column
-   summed to 4095 and this one sums to 1617. Costs are unchanged. */
 const NODES = [
   { name:"Huiyin",   cost:15,    value:2,   focus:1 },
   { name:"Guanyuan", cost:32,    value:3 },
@@ -645,17 +740,13 @@ const LONGEVITY_YEARS = 10;
 const IMPURITY = { qi:6, years:5, found:20, core:35 };
 
 /* ------------------------- the qi field ---------------------------- */
-/* Two channels and nothing else. drawRate() is motes per second and
-   moteValue() is qi per mote; gross income is the product. BOUND_SHARE
-   of every draw is credited at once and never touches the field, so the
-   game stays completable with the player's hands elsewhere (R2). */
 const DRAW_BASE   = 1.0;
 const DRAW_POINT  = 0.15;
 const VALUE_BASE  = 2;
 const VALUE_POINT = 0.15;
 
-const BOUND_SHARE = 0.35;   /* flat: no upgrade feeds it, so it is a constant */
-const LOOSE_MIN   = 1.4;    /* the air is never quite still (R7) */
+const BOUND_SHARE = 0.35;
+const LOOSE_MIN   = 1.4;
 const MOTE_LIFE   = 4.0;
 const POOL_MAX    = 26;
 const CONDENSE_MAX = 6;
@@ -664,13 +755,10 @@ const HAND_CAP    = Math.round(100/ABSORB_CD)/100;
 
 const CHAIN_WINDOW = 1.2;
 const CHAIN_STEP   = 0.05;
-const CHAIN_MAX    = 10;    /* +50% at the ceiling */
+const CHAIN_MAX    = 10;
 
 const FOCUS_PER_POINT = 0.15;
 
-/* Three kinds. Loose is whatever the weights leave over, so it has no
-   weight of its own (R6). Foul is the price of the ledger: worth triple,
-   residue when taken, nothing lost when it is allowed to fade (R7). */
 const MOTE_WEIGHT_DENSE = 0.06;
 const MOTE_WEIGHT_FOUL  = 0.04;
 const MOTES = {
@@ -918,8 +1006,6 @@ function sealRequireText(d){
   return "";
 }
 
-/* --- the two income channels. R2: drawRate() and moteValue() are the
-       only owners; nothing else in the file writes an income figure. --- */
 function power(){ return (S.run.layer-1) + 9*S.run.realm; }
 function realmMult(){ return 1 + S.run.realm; }
 
@@ -939,7 +1025,6 @@ function deviationActive(){ return S.run.deviation>0; }
 
 function flowPenalty(){ return 1 - S.run.impurity/IMPURITY_FLOW; }
 
-/* Everything that used to scale qi-per-second now scales draw. */
 function drawMult(){
   return (1+bonus()) * palaceMult() * handMult() * flowPenalty() * (deviationActive()?0.5:1);
 }
@@ -948,7 +1033,6 @@ function moteValue(){ return (VALUE_BASE + VALUE_POINT*power()) * realmMult() * 
 function boundRate(){ return drawRate() * BOUND_SHARE * moteValue(); }
 function looseRate(){ return Math.max(LOOSE_MIN, drawRate()*(1-BOUND_SHARE)); }
 
-/* --- Fourth Realm: palace owners --- */
 function palaceLines(){
   const L=[];
   for(let r=0;r<3;r++) L.push([r*3, r*3+1, r*3+2]);
@@ -994,7 +1078,6 @@ function layerCost(){
   return (r.condense && S.opts.condense==="rushed") ? base*RUSH_DISCOUNT : base;
 }
 
-/* R2: one owner for the ODDS cost. Universal in every realm. */
 function impurityPenalty(){
   return Math.min(35, Math.floor(S.run.impurity/3));
 }
@@ -1006,7 +1089,6 @@ function odds(){
     d.odds - impurityPenalty()/100 + PERKS.hand.oddsPerTier*S.perks.hand + palaceOdds()));
 }
 
-/* R2/R7: one owner for "is this wall shut, and why". */
 function impurityBlock(){
   const d = sealDef();
   const n = Math.round(S.run.impurity);
@@ -1076,7 +1158,6 @@ function pickKind(){
   return "loose";
 }
 
-/* A spawn point on a ring around the figure, never inside it. */
 function moteSpot(){
   const w=fieldSize.w, h=fieldSize.h;
   if(w<80 || h<80) return null;
@@ -1111,9 +1192,6 @@ function newMote(it){
   writeMote(it);
 }
 
-/* R7: the air only holds so much, and the overflow is shown, not hidden.
-   A draw that finds no free slot condenses into the cheapest live mote,
-   and anything past CONDENSE_MAX is spilled and counted. */
 function spawnOrCondense(){
   for(let i=0;i<ui.motes.length;i++){
     const it=ui.motes[i];
@@ -1142,7 +1220,6 @@ function scheduleRetire(m){
 function expireMote(m){
   m.dying=true;
   setCls(m.el,"gone",true);
-  /* A foul mote leaving the air is a gain avoided, not a loss (R7). */
   if(m.kind!=="foul") S.run.motesLost++;
   scheduleRetire(m);
 }
@@ -1196,8 +1273,9 @@ function tickChain(dt){
 }
 
 /* R2: the one place a mote is spent into qi, and since 0.3.1 the one input
-   to it as well - the pointerdown listener buildField() puts on each mote.
-   ABSORB_CD is the single throttle for the hand. */
+   to it as well. ABSORB_CD is the single throttle for the hand. The
+   ambient burst below is pure scenery: it reads the mote's painted
+   position and writes to the particle canvas, never to game state. */
 function absorbMote(m){
   if(ui.screen!=="play") return;
   if(!m || !m.on || m.dying) return;
@@ -1209,9 +1287,16 @@ function absorbMote(m){
   bumpChain();
   if(k.impurity) changeImpurity(k.impurity);
   fx.blip(m.kind==="dense"?820:(m.kind==="foul"?280:620), 0.05, "sine", 0.05);
+  const rc=m.el.getBoundingClientRect();
+  ambBurst(rc.left+rc.width/2, rc.top+rc.height/2, moteBurstColor(m.kind), 12);
   setCls(m.el,"gone",true);
   m.dying=true;
   scheduleRetire(m);
+}
+function moteBurstColor(kind){
+  if(kind==="dense") return "#c8a04a";
+  if(kind==="foul")  return "#a03328";
+  return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#5f8f74";
 }
 
 /* ------------------------------ actions ---------------------------- */
@@ -1477,7 +1562,7 @@ function openBreakthrough(){
       : "")+
     (d.bargain
       ? "<p>Or <b>give it years</b>: <b>"+yrs+"</b>. Certain passage. No pill, no roll."+
-        (S.run.rushed? " It has been counting: "+S.run.rushed+" rushed condensation"+(S.run.rushed===1?"":"s")+"." : "")+
+        (S.run.rushed? " It has been counting: "+S.run.rushed+" rushed condensation"+(S.run.rushed===1?"":"s")+".": "")+
         "</p>"+
         (S.run.years<yrs
           ? "<p class='warn'>You have "+fmtY(S.run.years)+" years. The demon does not accept promises.</p>"
@@ -1854,6 +1939,81 @@ function toast(msg){
   clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),1900);
 }
 
+/* -------------------------- ambient canvas --------------------------
+   Pure scenery. The canvas reads no game state and writes none, and it
+   is skipped entirely under prefers-reduced-motion. ambBurst() is the
+   only entry point the simulation has, and only with painted pixel
+   positions, so a burst can never affect the sim (R2/R8).            */
+const amb = { cv:null, ctx:null, ps:[], bs:[], w:0, h:0, on:false };
+const AMB_N = 46;
+
+function ambReduced(){
+  try{ return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  catch(e){ return false; }
+}
+function ambInit(){
+  amb.cv = $("ambient");
+  if(!amb.cv || !amb.cv.getContext) return;
+  amb.ctx = amb.cv.getContext("2d");
+  amb.on = !ambReduced();
+  ambResize();
+  window.addEventListener("resize", ambResize);
+  if(!amb.on) return;
+  for(let i=0;i<AMB_N;i++) amb.ps.push(ambDust(true));
+}
+function ambResize(){
+  if(!amb.cv) return;
+  amb.w = amb.cv.width  = window.innerWidth;
+  amb.h = amb.cv.height = window.innerHeight;
+}
+function ambDust(anywhere){
+  const ember = Math.random() < 0.18;
+  return { x:Math.random()*amb.w,
+           y:anywhere ? Math.random()*amb.h : amb.h+8,
+           r: ember ? 1.4+Math.random()*1.6 : 0.8+Math.random()*1.6,
+           vy:-(4+Math.random()*10),
+           vx:(Math.random()-0.5)*6,
+           ph:Math.random()*6.2832,
+           fr:0.3+Math.random()*0.8,
+           a:0.10+Math.random()*0.22,
+           ember:ember };
+}
+function ambBurst(x,y,col,n){
+  if(!amb.on) return;
+  const count = n||10;
+  for(let i=0;i<count;i++){
+    const a=Math.random()*6.2832, sp=40+Math.random()*120;
+    amb.bs.push({ x:x, y:y,
+      vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-30,
+      r:1+Math.random()*2, col:col||"#9c7a35",
+      life:0.5+Math.random()*0.35, max:0.85 });
+  }
+}
+function ambTick(dt, t){
+  if(!amb.on || !amb.ctx) return;
+  const c = amb.ctx;
+  c.clearRect(0,0,amb.w,amb.h);
+  for(let i=0;i<amb.ps.length;i++){
+    const p=amb.ps[i];
+    p.y += p.vy*dt;
+    p.x += (p.vx + Math.sin(t*p.fr + p.ph)*4)*dt;
+    if(p.y < -8 || p.x < -8 || p.x > amb.w+8){ amb.ps[i]=ambDust(false); continue; }
+    c.globalAlpha = p.a*(0.7+0.3*Math.sin(t*1.3+p.ph));
+    c.fillStyle = p.ember ? "#a03328" : "#9c7a35";
+    c.beginPath(); c.arc(p.x,p.y,p.r,0,6.2832); c.fill();
+  }
+  for(let i=amb.bs.length-1;i>=0;i--){
+    const b=amb.bs[i];
+    b.life -= dt;
+    if(b.life<=0){ amb.bs.splice(i,1); continue; }
+    b.x += b.vx*dt; b.y += b.vy*dt; b.vy += 120*dt;
+    c.globalAlpha = Math.max(0, b.life/b.max)*0.9;
+    c.fillStyle = b.col;
+    c.beginPath(); c.arc(b.x,b.y,b.r,0,6.2832); c.fill();
+  }
+  c.globalAlpha = 1;
+}
+
 /* -------------------------------- fx ------------------------------- */
 const fx = {
   ctx:null,
@@ -1869,14 +2029,18 @@ const fx = {
   },
   thud(){ this.blip(90,0.35,"sawtooth",0.07); },
   ceremonySound(){ [392,523,659,784].forEach((f,i)=>setTimeout(()=>this.blip(f,0.5,"triangle",0.06), i*130)); },
-  ripple(){ const w=$("figureWrap"); w.classList.remove("ripple"); void w.offsetWidth; w.classList.add("ripple"); },
   flash(){ const f=$("flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go"); }
 };
+/* fx.ripple() was deleted in 0.4.0: no caller, no CSS rule (R6). */
 function ceremony(scale){
   fx.flash(); fx.ceremonySound();
   const sc=$("scene"); sc.animate(
     [{filter:"brightness(1)"},{filter:"brightness(1.35)"},{filter:"brightness(1)"}],
     {duration: 700*(scale||1)});
+  const rc=sc.getBoundingClientRect();
+  ambBurst(rc.left+rc.width/2, rc.top+rc.height/2,
+    getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9c7a35",
+    36);
 }
 
 /* ------------------------------- render ---------------------------- */
@@ -2150,9 +2314,12 @@ function frame(now){
   if(dt>0.5) dt=0.5;
   const r=S.run;
 
+  /* Ambient scenery runs on every screen, including endings and the
+     wheel: it is the mountain, and the mountain does not pause (R6:
+     ambTick() is read by this one call site). */
+  ambTick(dt, now/1000);
+
   if(ui.screen==="play"){
-    /* boundRate() owns the lane that never needs a hand. tickField() owns
-       the lane that does. Nothing else adds qi from the field (R2). */
     r.qi += boundRate()*dt;
     tickField(dt);
     tickChain(dt);
@@ -2234,6 +2401,7 @@ function toggleFurnace(){
 function boot(){
   load();
   document.body.classList.toggle("big", !!S.opts.big);
+  ambInit();
   buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildCondenseUI();
   buildField(); measureField();
   wire(); renderLog(); render();
