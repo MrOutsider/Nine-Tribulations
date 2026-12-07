@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.4.3
+  Version 0.4.4
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -43,7 +43,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.4.3</title>
+<title>Nine Tribulations · v0.4.4</title>
 <style>
 :root{
   --paper:#efe6d2;
@@ -600,7 +600,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.4.3</span>
+    <span id="buildLine">v0.4.4</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -619,14 +619,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.4.3
+   NINE TRIBULATIONS, version 0.4.4
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -1467,6 +1467,24 @@ function advance(){
   if(!canPay({ qi:layerCost() })) return;
   if(isBott()){ openBreakthrough(); return; }
   spendAndAdvance();
+}
+/* Crossing into a new realm is the only thing that moves S.run.realm and
+   the only thing that resets the layer counter, so both spendAndAdvance()
+   and finishTrib() go through here and nowhere else (R2). Impurity is the
+   body's, not the realm's, so nothing is purged on the way in. A target
+   this build has not built is refused out loud (R7) rather than written:
+   the Golden Core is the last realm, and the last call site that can ask
+   for a fifth one is a save repaired by load() into a corner. 0.4.3:
+   enterRealm() was called in two places and never written, so the first
+   realm breakthrough died on a ReferenceError. */
+function enterRealm(n){
+  if(!(n >= 0 && n < REALMS.length)){
+    toast("There is no realm past the Golden Core in this build.");
+    return false;
+  }
+  S.run.realm = n;
+  S.run.layer = 1;
+  return true;
 }
 function spendAndAdvance(){
   const cost = layerCost();
@@ -2474,9 +2492,9 @@ function boot(){
     S.seenIntro=true; save();
     ui.screen="modal";
     /* Locked (R4): the first log line is written by Begin, and an Escape
-+       used to close the dialog before it could run. The Begin handler must
-+       force-close: a locked dialog ignores an unforsed closeModal(), and
-+       the overlay would then cover a sim that is already running. */
+       used to close the dialog before it could run. The Begin handler must
+       force-close: a locked dialog ignores an unforsed closeModal(), and
+       the overlay would then cover a sim that is already running. */
     modal("First Breath", "Awakening",
       "<p>A cave above the river. One candle. Eighty years.</p>"+
       "<p>Qi is in everything - the stone, the rain, the dead air of this cave. "+

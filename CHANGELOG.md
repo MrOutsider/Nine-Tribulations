@@ -61,3 +61,34 @@
 ## 0.4.3 — An unstamped summons
 
 - The cinnabar seal stamp in the top-right corner of every dialog is gone. It was drawn entirely by the `#modal::after` rule, so that rule is deleted, and the `padding-right:40px` on `#modal h3` goes with it — it existed only to keep a long heading clear of the stamp. No DOM, no save shape and no JS changed. A 0.4.2 save loads as-is.
+
+## 0.4.4 — The door that was never built
+
+- `enterRealm()` was called in two places — the realm-crossing branch of `spendAndAdvance()`
+  and `finishTrib()` — and it was never written. Every realm breakthrough died on
+  `ReferenceError: enterRealm is not defined`. The throw came *after* `pay({qi})` and
+  `grantYears()`, so the qi was gone and the years were granted and the layer count never
+  moved: Body Tempering layer 9 was a wall you paid to walk into. The error unwound out of
+  the click handler, so the log lines, the ceremony and that call's `save()` were all skipped,
+  and the run sat in the half-finished state until the next autosave.
+- `enterRealm(n)` now exists, defined between `advance()` and `spendAndAdvance()` so it sits
+  beside both of its callers. It is the one owner of the realm transition (R2): it writes
+  `S.run.realm` and resets `S.run.layer` to 1, and nothing else in the file moves either
+  field. `load()` still clamps a loaded pair after `realm` is resolved, and `freshLife()`
+  still begins a life at realm 0, layer 1.
+- A target this build has not built is refused out loud (R7) rather than written: a toast
+  saying so, and `false`. Both call sites already read `if(!enterRealm(S.run.realm+1)) return;`,
+  so a save repaired into a corner by `load()` — or a hand-edited one — cannot be pushed past
+  the Golden Core, and neither caller needed a change.
+- Impurity is still not purged on the way in. The comment saying *why* — impurity is the
+  body's, not the realm's — moved with the function, so the rule is not re-litigated by
+  whoever reads the call site next.
+- Both callers still read `S.run.realm` **after** the call, so the "REALM BREAKTHROUGH" line
+  names the realm just entered, and the realm-2 / realm-3 follow-up lines and the `ceremony(1)`
+  order are unchanged.
+- `#layerText`, `layerCost()` and `power()` all read `S.run.layer`. The layer readout repaired
+  in 0.4.2 was correct inside a realm; with `enterRealm()` in place it is correct on the far
+  side of a gate too, which is the half that was never reachable.
+- Version bumped in the header comment, `<title>`, `#buildLine` and `VERSION`. No DOM, no JS
+  behaviour and no save shape changed beyond the function that was missing. A 0.4.3 save loads
+  as-is.
