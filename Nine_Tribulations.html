@@ -2,7 +2,7 @@
 <!--
   =====================================================================
   NINE TRIBULATIONS "The Vessel Whole"
-  Version 0.2.5
+  Version 0.3.0
   Single file. No dependencies. No networking. LocalStorage.
 
   CODING RULES - follow these on every change to this file
@@ -40,78 +40,64 @@
   0.1.0  Second Realm content (Qi Condensation)
   0.2.0  The Fourth Realm (Golden Core)
   0.2.1  Save integrity, perk maths, tribulation gating
-
   0.2.2  Breath rhythm
-    Input  Holding Space fired one tap per keydown - roughly 30 breaths a
-           second on key repeat, far past any deliberate click rate.
-           breath() now gates itself with a transient BREATH_CD rhythm
-           timer. The gate lives in breath() alone, so the CIRCULATE button,
-           the figure click, the figure keydown and the Space key are all
-           throttled by the one owner (R2/R7). The timer is deliberately
-           not part of the save: a sub-second clock has no meaning across a
-           reload (R5/R6). The cap is stated in the control's own title
-           instead of strobing a disabled style.
-
   0.2.3  The Dao Record keeps everything
-    Log    The record was capped twice: log() shifted past 40 entries, and
-           load() sliced the last 40 back out of a save. Both are gone.
-           The panel now holds every line for the life.
-    Log    log() appends one node; renderLog() is a full rebuild used only
-           at boot, and at the two points that replace the record (newLife,
-           erase). New lines only pull the view while the reader is at the
-           bottom.
-    Copy   The count of kept entries is printed under the panel, so "kept"
-           is visible rather than assumed (R7).
-
   0.2.4  Intro, breath rate, and the auto-advance control
-    Intro  The First Breath dialog was a tutorial. It is now one welcome,
-           in the voice of the rest of the game, saying the one thing a
-           first breath needs to know: qi must be gathered before anything
-           can grow. Nothing is lost from play; #reqLine and the controls
-           state each gate live.
-    Input  BREATH_CD was quartered: the hold-to-breathe rhythm is faster,
-           but still capped.
-    Dead   The "auto-advance layers" checkbox, `S.opts.auto`, its save
-           reader and setChecked() are removed. Nothing ever read that flag
-           in game logic; the control described a behaviour the game did
-           not have (R6/R7).
-
   0.2.5  The body-wide ledger
-    Ledger The impurity ledger was a Second Realm mechanic:
-           changeImpurity() returned 0 outside realm 1,
-           impurityPenalty() returned 0 outside realm 1, the panel was
-           hidden outside realm 1, and crossing to the Foundation purged
-           the whole thing. Impurity is now a property of the BODY: it is
-           raised, displayed, penalised and gated in every realm, and it
-           crosses realm boundaries.
-    Pills  Every refining pill except the Pill of Clarity leaves residue.
-           The amounts are named constants in one object (IMPURITY) and are
-           printed on the row that sells the pill, because a cost the player
-           cannot see is a cost discovered by losing (R7). The Pill of
-           Clarity is the only thing that lifts residue, and its realm gate
-           is gone - gating the only remedy behind the realm that needs it
-           most would make the ledger unavoidable rather than managed.
-    Settle REMOVED. The player's rule is that a pill is the only remedy,
-           and a free sink with a cooldown is not a pill. Gone: the Settle
-           button, #impurityRow, #settleWhy, canSettle(), settle(),
-           SETTLE_PURGE, SETTLE_CD and run.settleCd.
-    Block  CRITICAL, pre-existing: impurityWords() has claimed "no attempt
-           will pass" while nothing enforced it universally.
-           IMPURITY_BLOCK is now a real ceiling with one owner
-           (impurityBlock()) that supplies both the boolean and the reason.
-    Effect The odds cost applies in every realm, and a flow cost applies in
-           every realm, so the ledger is felt between gates and not only at
-           them. Two named owners: impurityPenalty() and flowPenalty().
-    Save   `settleCd` is gone from freshLife() and load(). Old payloads
-           carrying it are unaffected: load() assigns field by field, so an
-           orphan key is dropped rather than copied into the new state.
+
+  0.3.0  The qi field
+    Field  There is no longer a qi-per-second number that simply arrives.
+           Qi appears as MOTES hanging in the air around the figure. Each
+           draw is either BOUND - credited at once by boundRate(), never
+           touching the field - or LOOSE, which waits MOTE_LIFE seconds and
+           is worth something only if a hand reaches it first.
+           Two owners, nothing else: boundRate() for the bound lane,
+           tickField() for the loose lane, and absorbMote() as the single
+           function that spends a mote into qi (R2).
+    Input  CIRCULATE and breath() are gone. DRAW IN (Space), the figure
+           click and a click on any mote all reach absorbMote(), throttled
+           by the one ABSORB_CD owner exactly as breath() was in 0.2.2.
+           The keyboard path is kept on purpose, and the button is
+           disabled with a title that says why whenever the air is empty
+           (R7).
+    Model  Income moved from one channel to two. drawRate() is motes per
+           second; moteValue() is qi per mote; gross income is the
+           product. Every old multiplier now names the channel it feeds:
+           vessel bonus, palace alignment, the hand perk and impurity feed
+           draw, and flowPenalty() and deviation cut draw only, so a
+           deviation costs a passive player everything and an active player
+           only the bound lane.
+    Nodes  NODES[i].qps became NODES[i].value on a compressed curve
+           (old sum 4095, new sum 1617), because a value axis multiplies
+           draw instead of adding to it. Costs are untouched, and palace
+           costs, pill prices and tribulation costs are untouched with
+           them: the rebalance was in the curve, not in the prices.
+           The "+1 breath" points are now focus points and read mote value.
+    Chain  Absorbing again inside CHAIN_WINDOW seconds builds a chain to
+           +50%. The chain lives in ui, not in the save: it is a sub-second
+           clock that means nothing across a reload, exactly as BREATH_CD
+           was in 0.2.2 (R5/R6).
+    Foul   Motes come in three kinds. A foul mote is worth triple and
+           leaves residue in the body when it is taken; letting it fade
+           costs nothing at all. The ledger of 0.2.5 finally has a lever
+           the player pulls every second, instead of one only at the
+           furnace - and the temptation is priced where it can be seen.
+    Cap    POOL_MAX slots. A draw that finds no free slot condenses into
+           the cheapest live mote, up to CONDENSE_MAX, and anything past
+           that is spilled and counted. A ceiling the player can read on
+           screen beats one discovered by losing (R7).
+    Count  run.motesTaken and run.motesLost are saved, validated in load()
+           and read by buildRecord(), so the work of the hand is in the Dao
+           Record and not only on the scene (R5/R6).
+    Save   Nothing else changed shape. Ownership is stored as booleans, so
+           renumbering node values needed no migration.
   =====================================================================
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nine Tribulations · v0.2.5</title>
+<title>Nine Tribulations · v0.3.0</title>
 <style>
 :root{
   --paper:#f2ece0;
@@ -184,13 +170,14 @@ h2{
 
 /* ---------- scene ---------- */
 #scene{
-  position:relative;overflow:hidden;min-height:330px;
+  position:relative;overflow:hidden;min-height:420px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   transition:background 1.2s ease;
   background:
     radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%),
     radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%);
 }
+@media(max-width:560px){#scene{min-height:360px}}
 #scene.r1{background:
   radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%),
   radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
@@ -204,7 +191,7 @@ h2{
   radial-gradient(85% 65% at 50% 55%, rgba(156,59,46,var(--strain)), transparent 78%)}
 #figureWrap{
   width:190px;height:210px;display:grid;place-items:center;cursor:pointer;
-  border-radius:50%;
+  border-radius:50%;position:relative;z-index:1;
 }
 #figureWrap:active{transform:scale(.985)}
 #figureWrap:focus-visible{outline:3px solid var(--accent);outline-offset:6px}
@@ -213,9 +200,54 @@ h2{
 #figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5}
 .ripple{animation:ripple .5s ease-out}
 @keyframes ripple{0%{filter:drop-shadow(0 0 0 var(--accent))}100%{filter:drop-shadow(0 0 14px var(--accent))}}
-.readout{text-align:center;font-variant-numeric:tabular-nums}
+.readout{text-align:center;font-variant-numeric:tabular-nums;position:relative;z-index:1}
 .readout b{font-size:1.5em;display:block}
 .readout span{color:var(--ink-soft);font-size:.85em}
+
+/* ---------- qi field ---------- */
+/* The field is a pointer-transparent layer over the scene. Only the motes
+   themselves take pointer events, so nothing else in the scene moves. */
+#field{position:absolute;inset:0;pointer-events:none;z-index:2}
+.mote{
+  position:absolute;left:0;top:0;
+  width:34px;height:34px;margin:-17px 0 0 -17px;
+  border-radius:50%;
+  display:grid;place-items:center;
+  font-size:.7em;font-weight:700;line-height:1;
+  font-variant-numeric:tabular-nums;
+  color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35);
+  pointer-events:auto;cursor:pointer;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  border:1.5px solid rgba(255,255,255,.78);
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.92), rgba(255,255,255,0) 58%),
+    var(--accent);
+  box-shadow:0 1px 6px rgba(0,0,0,.18);
+  transition:opacity .2s ease-out;
+  will-change:transform;
+}
+.mote.wilt{opacity:.42}
+.mote.gone{opacity:0}
+.mote.m-dense{
+  width:46px;height:46px;margin:-23px 0 0 -23px;font-size:.74em;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
+    var(--gold);
+  box-shadow:0 0 0 2px rgba(168,130,58,.22), 0 1px 6px rgba(0,0,0,.18);
+}
+.mote.m-foul{
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.90), rgba(255,255,255,0) 58%),
+    var(--cinnabar);
+  box-shadow:0 0 0 2px rgba(156,59,46,.26), 0 1px 6px rgba(0,0,0,.2);
+}
+#fieldKey{display:flex;gap:12px;flex-wrap:wrap;font-size:.78em;color:var(--ink-faint);margin-top:6px}
+#fieldKey .key{display:inline-flex;align-items:center;gap:5px}
+#fieldKey i{width:11px;height:11px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.15)}
+#fieldKey .k-loose i{background:var(--accent)}
+#fieldKey .k-dense i{background:var(--gold)}
+#fieldKey .k-foul i{background:var(--cinnabar)}
+#fieldMeta{font-size:.8em;color:var(--ink-faint);margin-top:4px;font-variant-numeric:tabular-nums}
 
 /* ---------- progress ---------- */
 #barOuter{
@@ -406,7 +438,8 @@ footer#foot{
     <!-- ============ LEFT: SCENE + PROGRESS ============ -->
     <section class="panel" id="scenePanel">
       <div id="scene">
-        <div id="figureWrap" role="button" tabindex="0" aria-label="Breathe: gather qi">
+        <div id="field" aria-hidden="true"></div>
+        <div id="figureWrap" role="button" tabindex="0" aria-label="Draw in the nearest mote of qi">
           <svg id="figure" viewBox="0 0 200 220" aria-hidden="true">
             <circle class="halo" cx="100" cy="150" r="72"/>
             <circle class="halo" cx="100" cy="150" r="86" opacity=".25"/>
@@ -416,9 +449,16 @@ footer#foot{
         </div>
         <div class="readout">
           <b id="qiText">0</b>
-          <span>qi &nbsp;·&nbsp; <span id="qpsText">0</span>/s &nbsp;·&nbsp; <span id="tapText">+1</span>/breath</span>
+          <span>qi &nbsp;·&nbsp; <span id="passiveText">0</span>/s bound &nbsp;·&nbsp; <span id="moteText">+2</span> per mote</span>
         </div>
       </div>
+
+      <div id="fieldKey">
+        <span class="key k-loose"><i></i>qi mote</span>
+        <span class="key k-dense"><i></i>dense · ×4</span>
+        <span class="key k-foul"><i></i>foul · ×3 and +1 residue</span>
+      </div>
+      <div id="fieldMeta"></div>
 
       <div style="margin-top:12px">
         <div id="barOuter"><div id="barFill"></div></div>
@@ -432,11 +472,11 @@ footer#foot{
           <span id="impurityNow">impurity 0 / 100</span>
           <span id="impurityHint"></span>
         </div>
-        <div id="impurityNote">Residue from every pill · only the Pill of Clarity lifts it</div>
+        <div id="impurityNote">Residue from pills and from red motes · only the Pill of Clarity lifts it</div>
       </div>
 
       <div class="actions">
-        <button class="act" id="breathBtn" title="Holding Space breathes at most 16 times a second. The rhythm is fixed; it will not outrun itself.">CIRCULATE <span style="opacity:.6;font-weight:400">(Space)</span></button>
+        <button class="act" id="drawBtn" title="Space, the figure, or a click on any mote takes it.">DRAW IN <span style="opacity:.6;font-weight:400">(Space)</span></button>
         <button class="act ghost" id="mainBtn" disabled>ADVANCE</button>
       </div>
 
@@ -494,7 +534,7 @@ footer#foot{
   </main>
 
   <footer id="foot">
-    <span id="buildLine">v0.2.5</span>
+    <span id="buildLine">v0.3.0</span>
     <span style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="mini" id="soundBtn">Sound: on</button>
       <button class="mini" id="textBtn">Text: normal</button>
@@ -513,14 +553,14 @@ footer#foot{
 <script>
 "use strict";
 /* =====================================================================
-   NINE TRIBULATIONS, version 0.2.5
+   NINE TRIBULATIONS, version 0.3.0
    See the coding rules (R1-R9) and the changelog in the comment at the
    top of this file.
    ===================================================================== */
 (function(){
 const $ = id => document.getElementById(id);
 const LS = "nine-tribulations";
-const VERSION = "0.2.5";
+const VERSION = "0.3.0";
 
 /* ---------------------------- static data --------------------------- */
 const SEALS = {
@@ -549,33 +589,36 @@ const REALMS = [
     accent:"#6d5a8c", seals:{4:"plain",9:"summit"}, condense:false }
 ];
 
+/* The value axis replaced the old qi-per-second axis. A mote's worth is
+   multiplied by draw rate, so the numbers are compressed: the old column
+   summed to 4095 and this one sums to 1617. Costs are unchanged. */
 const NODES = [
-  { name:"Huiyin",   cost:15,    qps:1,    tap:1 },
-  { name:"Guanyuan", cost:32,    qps:2 },
-  { name:"Qihai",    cost:67,    qps:4 },
-  { name:"Shimen",   cost:140,   qps:8,    tap:1 },
-  { name:"Shuifen",  cost:295,   qps:16 },
-  { name:"Xiawan",   cost:620,   qps:32 },
-  { name:"Jianli",   cost:1300,  qps:64,   tap:1 },
-  { name:"Zhongwan", cost:2730,  qps:128 },
-  { name:"Shangwan", cost:5730,  qps:256 },
-  { name:"Juque",    cost:12000, qps:512,  tap:1 },
-  { name:"Tiantu",   cost:25200, qps:1024 },
-  { name:"Lianquan", cost:52900, qps:2048, tap:1 }
+  { name:"Huiyin",   cost:15,    value:2,   focus:1 },
+  { name:"Guanyuan", cost:32,    value:3 },
+  { name:"Qihai",    cost:67,    value:6 },
+  { name:"Shimen",   cost:140,   value:11,  focus:1 },
+  { name:"Shuifen",  cost:295,   value:17 },
+  { name:"Xiawan",   cost:620,   value:29 },
+  { name:"Jianli",   cost:1300,  value:48,  focus:1 },
+  { name:"Zhongwan", cost:2730,  value:81 },
+  { name:"Shangwan", cost:5730,  value:137 },
+  { name:"Juque",    cost:12000, value:231, focus:1 },
+  { name:"Tiantu",   cost:25200, value:390 },
+  { name:"Lianquan", cost:52900, value:662, focus:1 }
 ];
 const MILESTONES = [5, 11];
 const isMilestone = i => MILESTONES.indexOf(i)!==-1;
 
 const PALACES = [
-  { name:"Mingtang", cell:"A1", cost:50000,    mult:1.25, effect:"x1.25 flow" },
-  { name:"Yuhu",     cell:"B1", cost:120000,   breath:3,  effect:"+3 breath" },
-  { name:"Tanzhong", cell:"C1", cost:280000,   mult:1.30, effect:"x1.30 flow" },
+  { name:"Mingtang", cell:"A1", cost:50000,    mult:1.25, effect:"x1.25 draw" },
+  { name:"Yuhu",     cell:"B1", cost:120000,   focus:3,   effect:"+3 focus · +45% per mote" },
+  { name:"Tanzhong", cell:"C1", cost:280000,   mult:1.30, effect:"x1.30 draw" },
   { name:"Guiming",  cell:"A2", cost:600000,   yield:1.30, effect:"+30% herb yield" },
-  { name:"Zhongshu", cell:"B2", cost:1400000,  mult:1.50, effect:"x1.50 flow", core:true },
+  { name:"Zhongshu", cell:"B2", cost:1400000,  mult:1.50, effect:"x1.50 draw", core:true },
   { name:"Shenque",  cell:"C2", cost:3000000,  odds:0.03, effect:"+3% seal odds" },
   { name:"Lingtai",  cell:"A3", cost:6500000,  years:1.50, effect:"+50% years per layer-up" },
-  { name:"Yemen",    cell:"B3", cost:14000000, mult:1.45, effect:"x1.45 flow" },
-  { name:"Yuzhen",   cell:"C3", cost:30000000, mult:1.60, brew:0.60, effect:"x1.60 flow · brew -40%" }
+  { name:"Yemen",    cell:"B3", cost:14000000, mult:1.45, effect:"x1.45 draw" },
+  { name:"Yuzhen",   cell:"C3", cost:30000000, mult:1.60, brew:0.60, effect:"x1.60 draw · brew -40%" }
 ];
 const PALACE_LINE_BONUS = 0.15;
 const PALACE_ALL_FLOW   = 2.00;
@@ -589,6 +632,44 @@ const CLARITY_PURGE   = 30;
 const LONGEVITY_YEARS = 10;
 
 const IMPURITY = { qi:6, years:5, found:20, core:35 };
+
+/* ------------------------- the qi field ---------------------------- */
+/* Two channels and nothing else. drawRate() is motes per second and
+   moteValue() is qi per mote; gross income is the product. BOUND_SHARE
+   of every draw is credited at once and never touches the field, so the
+   game stays completable with the player's hands elsewhere (R2). */
+const DRAW_BASE   = 1.0;
+const DRAW_POINT  = 0.15;
+const VALUE_BASE  = 2;
+const VALUE_POINT = 0.15;
+
+const BOUND_SHARE = 0.35;   /* flat: no upgrade feeds it, so it is a constant */
+const LOOSE_MIN   = 1.4;    /* the air is never quite still (R7) */
+const MOTE_LIFE   = 4.0;
+const POOL_MAX    = 26;
+const CONDENSE_MAX = 6;
+const ABSORB_CD   = 0.16;
+const HAND_CAP    = Math.round(100/ABSORB_CD)/100;
+const ABSORB_TIP  = "Space, the figure, or a click on a mote takes it. A hand can act at most "+
+                    HAND_CAP+" times a second. The rhythm is fixed; it will not outrun itself. "+
+                    "The control greys out only while the air is empty.";
+
+const CHAIN_WINDOW = 1.2;
+const CHAIN_STEP   = 0.05;
+const CHAIN_MAX    = 10;    /* +50% at the ceiling */
+
+const FOCUS_PER_POINT = 0.15;
+
+/* Three kinds. Loose is whatever the weights leave over, so it has no
+   weight of its own (R6). Foul is the price of the ledger: worth triple,
+   residue when taken, nothing lost when it is allowed to fade (R7). */
+const MOTE_WEIGHT_DENSE = 0.06;
+const MOTE_WEIGHT_FOUL  = 0.04;
+const MOTES = {
+  loose:{ mult:1.0, impurity:0, cls:"m-loose" },
+  dense:{ mult:4.0, impurity:0, cls:"m-dense" },
+  foul: { mult:3.0, impurity:1, cls:"m-foul"  }
+};
 
 const RECIPES = {
   qiPill:   { herbs:3, qi:500,  dur:8,  give:"qi",      impurity:IMPURITY.qi,
@@ -612,7 +693,7 @@ const PERKS = {
   etch:{ name:"Etched Meridian", tiers:[1,4,7],  cost:[20,80,200],
          desc:t=>"Begin each life with "+PERKS.etch.tiers[t]+" meridian points already cleared." },
   hand:{ name:"Karmic Hand", tiers:[25,60,120], cost:[30,100,250], oddsPerTier:0.05,
-         desc:t=>"+"+PERKS.hand.tiers[t]+"% qi flow and +"+
+         desc:t=>"+"+PERKS.hand.tiers[t]+"% draw and +"+
                  Math.round(PERKS.hand.oddsPerTier*100)+"% odds at every sealed layer." }
 };
 
@@ -623,10 +704,6 @@ const GATHER_CD = 10;
 const GARDEN_CD = 12;
 const YEAR_SEC  = 11;
 const DEV_SECS  = 60;
-
-const BREATH_CD = 0.0625;
-const BREATH_TIP = "Holding Space breathes at most "+Math.round(1/BREATH_CD)+
-                   " times a second. The rhythm is fixed; it will not outrun itself.";
 
 const RUSH_DISCOUNT = 0.70;
 const RUSH_IMPURITY = 15;
@@ -654,6 +731,7 @@ function freshLife(keep){
     furnace:false, garden:false,
     impurity:0, rushed:0, demonBargained:false, defied:false,
     pillsTaken:0, breakthroughs:0,
+    motesTaken:0, motesLost:0,
     closed:null,
     closedLife:null,
     log:[]
@@ -674,6 +752,7 @@ function defaultState(){
 }
 let S = defaultState();
 let ui = { modal:null, screen:"play", nodeEls:[], palaceEls:[], brewEls:[], condenseEls:[],
+           motes:[], chain:{n:0,t:0},
            modalLocked:false, trib:null, tribRun:null };
 
 /* --------------------------- save / load --------------------------- */
@@ -750,6 +829,8 @@ function load(){
   run.defied          = !!src.defied;
   run.pillsTaken      = intNum(src.pillsTaken, 0);
   run.breakthroughs   = intNum(src.breakthroughs, 0);
+  run.motesTaken      = intNum(src.motesTaken, 0);
+  run.motesLost       = intNum(src.motesLost, 0);
 
   run.years     = num(src.years, 80);
   run.deviation = Math.max(0, num(src.deviation, 0));
@@ -829,8 +910,17 @@ function sealRequireText(d){
   return "";
 }
 
-function nodeQps(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]) s+=NODES[i].qps; return s; }
-function tapPoints(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]&&NODES[i].tap) s+=NODES[i].tap; return s; }
+/* --- the two income channels. R2: drawRate() and moteValue() are the
+       only owners; nothing else in the file writes an income figure. --- */
+function power(){ return (S.run.layer-1) + 9*S.run.realm; }
+function realmMult(){ return 1 + S.run.realm; }
+
+function nodeValue(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]) s+=NODES[i].value; return s; }
+function nodeFocus(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]&&NODES[i].focus) s+=NODES[i].focus; return s; }
+function palaceFocus(){ let s=0; for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i]&&PALACES[i].focus) s+=PALACES[i].focus; return s; }
+function focusPoints(){ return nodeFocus() + palaceFocus(); }
+function focusMult(){ return 1 + FOCUS_PER_POINT*focusPoints(); }
+
 function bonus(){
   if(S.run.nodes.every(Boolean)) return 0.50;
   for(let i=0;i<6;i++) if(!S.run.nodes[i]) return 0;
@@ -839,7 +929,18 @@ function bonus(){
 function handMult(){ const t=S.perks.hand; return t? 1+PERKS.hand.tiers[t-1]/100 : 1; }
 function deviationActive(){ return S.run.deviation>0; }
 
-/* ------------------- Fourth Realm: palace owners ------------------- */
+function flowPenalty(){ return 1 - S.run.impurity/IMPURITY_FLOW; }
+
+/* Everything that used to scale qi-per-second now scales draw. */
+function drawMult(){
+  return (1+bonus()) * palaceMult() * handMult() * flowPenalty() * (deviationActive()?0.5:1);
+}
+function drawRate(){ return (DRAW_BASE + DRAW_POINT*power()) * drawMult(); }
+function moteValue(){ return (VALUE_BASE + VALUE_POINT*power()) * realmMult() * focusMult() + nodeValue(); }
+function boundRate(){ return drawRate() * BOUND_SHARE * moteValue(); }
+function looseRate(){ return Math.max(LOOSE_MIN, drawRate()*(1-BOUND_SHARE)); }
+
+/* --- Fourth Realm: palace owners --- */
 function palaceLines(){
   const L=[];
   for(let r=0;r<3;r++) L.push([r*3, r*3+1, r*3+2]);
@@ -861,7 +962,6 @@ function palaceMult(){
   if(S.run.palaces.every(Boolean)) m *= PALACE_ALL_FLOW;
   return m;
 }
-function palaceBreath(){ let s=0; for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i]&&PALACES[i].breath) s+=PALACES[i].breath; return s; }
 function palaceOdds(){
   let p=0;
   for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].odds) p+=PALACES[i].odds;
@@ -879,17 +979,6 @@ function brewSpeedMult(){
   return m;
 }
 function recipeDur(key){ return RECIPES[key].dur * brewSpeedMult(); }
-
-function flowPenalty(){ return 1 - S.run.impurity/IMPURITY_FLOW; }
-function qps(){
-  const base = S.run.layer*2*(S.run.realm+1);
-  return (base + nodeQps()) * (1+bonus()) * palaceMult() * handMult()
-       * flowPenalty() * (deviationActive()?0.5:1);
-}
-function tapGain(){
-  return (1+tapPoints()+palaceBreath())*(1+bonus())*palaceMult()*handMult()
-       + qps()*0.10*(S.run.realm+1);
-}
 
 function layerCost(){
   const r = R();
@@ -924,7 +1013,7 @@ function sealBlocked(){ return !!impurityBlock(); }
 function impurityWords(){
   if(S.run.impurity>=IMPURITY_BLOCK)
     return "BLOCKED - no wall opens above "+IMPURITY_BLOCK;
-  return "odds -"+impurityPenalty()+" · flow x"+flowPenalty().toFixed(2);
+  return "odds -"+impurityPenalty()+" · draw x"+flowPenalty().toFixed(2);
 }
 function impurityHint(){
   let s = impurityWords();
@@ -934,17 +1023,201 @@ function impurityHint(){
   return s;
 }
 
-/* ------------------------------ actions ---------------------------- */
-let breathCd = 0;
+/* ------------------------- the qi field ---------------------------- */
+const fieldSize   = { w:0, h:0 };
+const fieldCenter = { x:0, y:0 };
+let   absorbCd    = 0;
+let   looseAcc    = 0;
+const MOTE_DOWN   = (window.PointerEvent ? "pointerdown" : "click");
 
-function breath(){
-  if(ui.screen!=="play") return;
-  if(breathCd>0) return;
-  breathCd = BREATH_CD;
-  const g = tapGain();
-  S.run.qi += g;
-  fx.ripple(); fx.blip(520,0.05,"sine",0.05);
+function fieldReady(){ return fieldSize.w>=80 && fieldSize.h>=80; }
+
+function measureField(){
+  const f=$("field"), fw=$("figureWrap");
+  if(!f || !fw) return;
+  fieldSize.w = f.clientWidth;
+  fieldSize.h = f.clientHeight;
+  fieldCenter.x = fw.offsetLeft + fw.offsetWidth/2;
+  fieldCenter.y = fw.offsetTop  + fw.offsetHeight/2;
 }
+
+function buildField(){
+  const box=$("field"); box.innerHTML=""; ui.motes=[];
+  for(let i=0;i<POOL_MAX;i++){
+    const el=document.createElement("div");
+    el.className="mote m-loose";
+    el.style.display="none";
+    const vEl=document.createElement("span");
+    el.appendChild(vEl);
+    const m={ el:el, vEl:vEl, on:false, dying:false, gen:0,
+              kind:"loose", mult:1, age:0, bx:0, by:0,
+              phase:0, amp:0, freq:0, _x:null, _y:null };
+    el.addEventListener(MOTE_DOWN, function(e){ e.preventDefault(); absorbMote(m); });
+    box.appendChild(el);
+    ui.motes.push(m);
+  }
+}
+
+function aliveCount(){ let n=0; for(let i=0;i<ui.motes.length;i++){ const m=ui.motes[i]; if(m.on && !m.dying) n++; } return n; }
+function moteWorth(m){ return moteValue()*MOTES[m.kind].mult*m.mult; }
+
+function pickKind(){
+  const r=Math.random();
+  if(r < MOTE_WEIGHT_DENSE) return "dense";
+  if(r < MOTE_WEIGHT_DENSE + MOTE_WEIGHT_FOUL) return "foul";
+  return "loose";
+}
+
+/* A spawn point on a ring around the figure, never inside it. */
+function moteSpot(){
+  const w=fieldSize.w, h=fieldSize.h;
+  if(w<80 || h<80) return null;
+  const cx=fieldCenter.x, cy=fieldCenter.y;
+  const rx=Math.max(30, w/2-26), ry=Math.max(30, h/2-26);
+  for(let i=0;i<10;i++){
+    const a=Math.random()*Math.PI*2;
+    const rr=0.40+Math.random()*0.60;
+    let x=cx+Math.cos(a)*rx*rr;
+    let y=cy+Math.sin(a)*ry*rr;
+    const dx=(x-cx)/112, dy=(y-cy)/120;
+    if(dx*dx+dy*dy < 1 && i<9) continue;
+    x=Math.max(24, Math.min(w-24, x));
+    y=Math.max(24, Math.min(h-24, y));
+    return { x:x, y:y };
+  }
+  return { x:Math.max(24,w/2), y:24 };
+}
+
+function newMote(it){
+  const spot=moteSpot();
+  if(!spot) return;
+  it.on=true; it.dying=false; it.mult=1; it.age=0;
+  it.kind=pickKind();
+  it.bx=spot.x; it.by=spot.y;
+  it.phase=Math.random()*6.2832;
+  it.amp=3+Math.random()*5;
+  it.freq=0.55+Math.random()*0.85;
+  it._x=null; it._y=null;
+  it.el.className="mote "+MOTES[it.kind].cls;
+  it.el.style.display="";
+  writeMote(it);
+}
+
+/* R7: the air only holds so much, and the overflow is shown, not hidden.
+   A draw that finds no free slot condenses into the cheapest live mote,
+   and anything past CONDENSE_MAX is spilled and counted. */
+function spawnOrCondense(){
+  for(let i=0;i<ui.motes.length;i++){
+    const it=ui.motes[i];
+    if(!it.on){ newMote(it); return; }
+  }
+  let target=null;
+  for(let i=0;i<ui.motes.length;i++){
+    const it=ui.motes[i];
+    if(!it.on || it.dying) continue;
+    if(it.mult >= CONDENSE_MAX) continue;
+    if(!target || moteWorth(it) < moteWorth(target)) target=it;
+  }
+  if(target){ target.mult++; writeMote(target); return; }
+  S.run.motesLost++;
+}
+
+function retireMote(m){
+  m.on=false; m.dying=false; m.gen++;
+  setCls(m.el,"gone",false);
+  m.el.style.display="none";
+}
+function scheduleRetire(m){
+  const gen=m.gen;
+  setTimeout(function(){ if(m.gen===gen) retireMote(m); }, 220);
+}
+function expireMote(m){
+  m.dying=true;
+  setCls(m.el,"gone",true);
+  /* A foul mote leaving the air is a gain avoided, not a loss (R7). */
+  if(m.kind!=="foul") S.run.motesLost++;
+  scheduleRetire(m);
+}
+
+function moteDrift(m){
+  const a=m.age;
+  return [ m.bx + Math.sin(a*m.freq + m.phase)*m.amp,
+           m.by + Math.cos(a*m.freq*0.77 + m.phase)*m.amp*0.7 ];
+}
+function writeMote(m){
+  const p=moteDrift(m);
+  const x=Math.round(p[0]), y=Math.round(p[1]);
+  if(m._x!==x || m._y!==y){
+    m._x=x; m._y=y;
+    m.el.style.transform="translate3d("+x+"px,"+y+"px,0)";
+  }
+  setText(m.vEl, fmt(moteWorth(m)*chainMult()));
+}
+
+function tickField(dt){
+  if(!fieldReady()) return;
+  looseAcc += looseRate()*dt;
+  let guard=0;
+  while(looseAcc>=1 && guard++<80){ looseAcc-=1; spawnOrCondense(); }
+  if(looseAcc>4) looseAcc=4;
+
+  for(let i=0;i<ui.motes.length;i++){
+    const m=ui.motes[i];
+    if(!m.on || m.dying) continue;
+    m.age += dt;
+    if(m.age >= MOTE_LIFE){ expireMote(m); continue; }
+    if(m.age > MOTE_LIFE*0.68) setCls(m.el,"wilt",true);
+    writeMote(m);
+  }
+}
+
+function clearField(){
+  for(let i=0;i<ui.motes.length;i++){
+    const m=ui.motes[i];
+    if(m.on) retireMote(m); else m.dying=false;
+  }
+  looseAcc=0; ui.chain.n=0; ui.chain.t=0;
+}
+
+function chainMult(){ return 1 + CHAIN_STEP*Math.min(ui.chain.n, CHAIN_MAX); }
+function bumpChain(){ ui.chain.n=Math.min(CHAIN_MAX, ui.chain.n+1); ui.chain.t=0; }
+function tickChain(dt){
+  if(ui.chain.n===0) return;
+  ui.chain.t += dt;
+  if(ui.chain.t >= CHAIN_WINDOW){ ui.chain.n=0; ui.chain.t=0; }
+}
+
+/* R2: the one place a mote is spent into qi. Three inputs, one owner. */
+function absorbMote(m){
+  if(ui.screen!=="play") return;
+  if(!m || !m.on || m.dying) return;
+  if(absorbCd>0) return;
+  absorbCd=ABSORB_CD;
+  const k=MOTES[m.kind];
+  S.run.qi   += moteWorth(m)*chainMult();
+  S.run.motesTaken++;
+  bumpChain();
+  if(k.impurity) changeImpurity(k.impurity);
+  fx.blip(m.kind==="dense"?820:(m.kind==="foul"?280:620), 0.05, "sine", 0.05);
+  setCls(m.el,"gone",true);
+  m.dying=true;
+  scheduleRetire(m);
+}
+
+/* Keyboard and figure path: the richest mote in the air. */
+function drawIn(){
+  if(ui.screen!=="play") return;
+  if(absorbCd>0) return;
+  let best=null;
+  for(let i=0;i<ui.motes.length;i++){
+    const m=ui.motes[i];
+    if(!m.on || m.dying) continue;
+    if(!best || moteWorth(m) > moteWorth(best)) best=m;
+  }
+  if(best) absorbMote(best);
+}
+
+/* ------------------------------ actions ---------------------------- */
 function buyNode(i){
   if(ui.screen!=="play" || S.run.nodes[i]) return;
   if(S.run.qi < NODES[i].cost) { toast("Not enough qi for "+NODES[i].name+"."); return; }
@@ -956,7 +1229,7 @@ function buyNode(i){
     log("The Conception Vessel is whole. Qi no longer leaks.", "hi");
     ceremony();
   } else if(firstSixNow()){
-    log("Six points cleared - the lower channel holds. +25% flow.", "hi");
+    log("Six points cleared - the lower channel holds. +25% draw.", "hi");
   }
   save();
 }
@@ -971,7 +1244,7 @@ function buyPalace(i){
   const lines = palaceLineCount();
   if(lines>0){
     log(lines+" palace line"+(lines===1?"":"s")+" complete. +"+
-        Math.round(PALACE_LINE_BONUS*100*lines)+"% flow.", "hi");
+        Math.round(PALACE_LINE_BONUS*100*lines)+"% draw.", "hi");
   }
   if(S.run.palaces.every(Boolean)){
     log("All nine palaces lit. The Golden Core is whole.", "hi");
@@ -1000,7 +1273,6 @@ function gather(){
 }
 
 /* --------------------------- impurity ledger ----------------------- */
-/* R2: single owner of the ledger. No realm gate. */
 function changeImpurity(delta){
   if(delta===0) return 0;
   let d = delta;
@@ -1010,10 +1282,10 @@ function changeImpurity(delta){
   const now = S.run.impurity;
   if(before===0 && now>0){
     log("Residue settles in the body. Nothing washes it out on its own.", "bad");
-    toast("Every pill leaves residue. Only the Pill of Clarity lifts it.");
+    toast("Pills and red motes leave residue. Only the Pill of Clarity lifts it.");
   }
   if(before<IMPURITY_WARN && now>=IMPURITY_WARN){
-    log("The body fouls. Odds fall, and the flow with them.", "bad");
+    log("The body fouls. Odds fall, and the draw with them.", "bad");
     toast("Impurity rising - "+Math.round(now)+" / "+IMPURITY_MAX+".");
   }
   if(before<IMPURITY_BLOCK && now>=IMPURITY_BLOCK){
@@ -1141,6 +1413,7 @@ function enterRealm(next){
   }
   S.run.realm = next;
   S.run.layer = 1;
+  clearField();
   return true;
 }
 
@@ -1273,7 +1546,7 @@ function attempt(fromModal){
     changeImpurity(FAIL_IMPURITY);
     log("Qi deviation. The channel burns; the breath stutters.", "bad");
     fx.thud();
-    toast("Qi Deviation - half flow for "+DEV_SECS+"s.");
+    toast("Qi Deviation - bound draw halved for "+DEV_SECS+"s.");
     if(fromModal) save();
   }
 }
@@ -1409,6 +1682,7 @@ function endRun(type){
   if(S.run.closed) return;
   const e = ENDINGS[type];
   if(!e) return;
+  clearField();
   S.run.closed = type;
   S.run.closedLife = S.lives;
   S.karma += e.karma;
@@ -1447,6 +1721,9 @@ function buildRecord(type, lifeNo){
   bits.push("She carried her impurity from gate to gate: "+Math.round(r.impurity)+" remaining when the record closed.");
   if(r.pillsTaken) bits.push("She refined "+r.pillsTaken+" pill"+(r.pillsTaken===1?"":"s")+" and did not once apologise for it.");
   else bits.push("She never once lit the furnace.");
+  if(r.motesTaken || r.motesLost)
+    bits.push("She reached into the air "+fmt(r.motesTaken)+" time"+(r.motesTaken===1?"":"s")+
+      " and let "+fmt(r.motesLost)+" mote"+(r.motesLost===1?"":"s")+" go back to the mountain.");
   if(r.deviation>0 || r.breakthroughs<3) bits.push("The bottlenecks taught her slower than she wanted.");
   if(r.rushed) bits.push("She ran the Second Realm fast - "+r.rushed+" rushed condensation"+
     (r.rushed===1?"":"s")+", and the body kept the receipts.");
@@ -1500,6 +1777,7 @@ function buyPerk(k){
 }
 function newLife(){
   closeModal(true);
+  clearField();
   S.run = freshLife(S);
   ui.screen="play";
   renderLog();
@@ -1709,10 +1987,9 @@ function render(){
   setText($("yearsText"), fmtY(Math.max(0,r.years)));
   setCls($("lifespan"), "low", r.years<20);
 
-  const Q=qps();
   setText($("qiText"), fmt(r.qi));
-  setText($("qpsText"), fmt(Q)+(deviationActive()?" (!)":""));
-  setText($("tapText"), "+"+fmt(tapGain()));
+  setText($("passiveText"), fmt(boundRate())+(deviationActive()?" (!)":""));
+  setText($("moteText"), "+"+fmt(moteValue()));
 
   const cost = layerCost();
   const pct = Math.max(0, Math.min(100, r.qi/cost*100));
@@ -1741,9 +2018,18 @@ function render(){
   setCls(mainBtn, "ready", ready && ui.screen==="play");
   setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
 
-  setDisabled($("breathBtn"), ui.screen!=="play");
-  setTitle($("breathBtn"), BREATH_TIP);
-  setTitle($("figureWrap"), BREATH_TIP);
+  const air = aliveCount();
+  const drawBtn=$("drawBtn");
+  setDisabled(drawBtn, ui.screen!=="play" || air===0);
+  setTitle(drawBtn, air===0 ? "The air is empty. A mote is on its way." : ABSORB_TIP);
+  setTitle($("figureWrap"), ABSORB_TIP);
+
+  setText($("fieldMeta"),
+    "field "+air+"/"+POOL_MAX+(air>=POOL_MAX?" full":"")+
+    " · hand "+HAND_CAP+"/s"+
+    " · chain x"+chainMult().toFixed(2)+
+    " · "+fmt(r.motesTaken)+" absorbed"+
+    " · "+fmt(r.motesLost)+" lost");
 
   const ipct = Math.max(0, Math.min(100, r.impurity/IMPURITY_MAX*100));
   setStyle($("impurityFill"), "width", ipct+"%");
@@ -1826,11 +2112,11 @@ function render(){
     const whole = r.palaces.every(Boolean);
     setText($("palaceSummary"),
       "Conception Vessel sealed · "+nodeCount()+"/"+NODES.length+" · +"+Math.round(bonus()*100)+
-      "% flow · the well the Core draws from<br>"+
+      "% draw · the well the Core draws from<br>"+
       palaceCount()+"/9 palaces" +
-      (lines ? " · "+lines+" line"+(lines===1?"":"s")+" complete (+"+Math.round(PALACE_LINE_BONUS*100*lines)+"% flow)" : "") +
-      (whole ? " · Core whole (+"+Math.round((PALACE_ALL_FLOW-1)*100)+"% flow, +"+Math.round(PALACE_ALL_ODDS*100)+"% odds)"
-             : " · light all nine for +"+Math.round((PALACE_ALL_FLOW-1)*100)+"% flow"));
+      (lines ? " · "+lines+" line"+(lines===1?"":"s")+" complete (+"+Math.round(PALACE_LINE_BONUS*100*lines)+"% draw)" : "") +
+      (whole ? " · Core whole (+"+Math.round((PALACE_ALL_FLOW-1)*100)+"% draw, +"+Math.round(PALACE_ALL_ODDS*100)+"% odds)"
+             : " · light all nine for +"+Math.round((PALACE_ALL_FLOW-1)*100)+"% draw"));
     for(let i=0;i<ui.palaceEls.length;i++){
       const e=ui.palaceEls[i], p=PALACES[i], owned=r.palaces[i];
       const dis = owned || r.qi<p.cost || ui.screen!=="play";
@@ -1846,8 +2132,7 @@ function render(){
       const dis = owned || r.qi<n.cost || ui.screen!=="play";
       if(e.dis!==dis){ e.dis=dis; setDisabled(e.btn, dis); }
       if(e.owned!==owned){ e.owned=owned; setCls(e.btn, "owned", owned); }
-      setText(e.sub, owned ? ("+"+n.qps+"/s"+(n.tap?" · +1 breath":""))
-                           : ("+"+n.qps+" qi/s"+(n.tap?" · +1 breath":"")));
+      setText(e.sub, "+"+n.value+" / mote"+(n.focus? " · +"+Math.round(FOCUS_PER_POINT*100)+"% focus":""));
       setText(e.cost, owned ? "cleared" : fmt(n.cost));
     }
     let lit=0; for(let i=0;i<NODES.length;i++) if(r.nodes[i]) lit++;
@@ -1855,7 +2140,9 @@ function render(){
   }
 
   const b=bonus();
-  setHTML($("bonusLine"), "Flow x"+((1+b)*palaceMult()*handMult()).toFixed(2)+
+  setHTML($("bonusLine"), "Draw x"+((1+b)*palaceMult()*handMult()*flowPenalty()).toFixed(2)+
+    " · focus x"+focusMult().toFixed(2)+
+    (deviationActive()? " · <b style='color:var(--cinnabar)'>deviation x0.50</b>":"")+
     (golden ? " <b style='color:var(--accent)'>· palace alignment</b>"
      : b>=0.5? " <b style='color:var(--accent)'>· vessel complete +50%</b>"
       : b>0 ? " <b style='color:var(--accent)'>· lower channel +25%</b>"
@@ -1872,8 +2159,12 @@ function frame(now){
   const r=S.run;
 
   if(ui.screen==="play"){
-    r.qi += qps()*dt;
-    if(breathCd>0) breathCd=Math.max(0,breathCd-dt);
+    /* boundRate() owns the lane that never needs a hand. tickField() owns
+       the lane that does. Nothing else adds qi from the field (R2). */
+    r.qi += boundRate()*dt;
+    tickField(dt);
+    tickChain(dt);
+    if(absorbCd>0) absorbCd=Math.max(0,absorbCd-dt);
     if(r.deviation>0) r.deviation=Math.max(0,r.deviation-dt);
     if(r.gatherCd>0) r.gatherCd=Math.max(0,r.gatherCd-dt);
     if(r.garden){ r.gardenT+=dt; while(r.gardenT>=GARDEN_CD){ r.gardenT-=GARDEN_CD; addHerbs(1); } }
@@ -1892,11 +2183,11 @@ function frame(now){
 
 /* ------------------------------ wiring ----------------------------- */
 function wire(){
-  $("breathBtn").addEventListener("click", breath);
+  $("drawBtn").addEventListener("click", drawIn);
   const fw=$("figureWrap");
-  fw.addEventListener("click", breath);
+  fw.addEventListener("click", drawIn);
   fw.addEventListener("keydown", e=>{
-    if(e.key==="Enter" || e.key===" " || e.code==="Space"){ e.preventDefault(); breath(); }
+    if(e.key==="Enter" || e.key===" " || e.code==="Space"){ e.preventDefault(); drawIn(); }
   });
   $("mainBtn").addEventListener("click", advance);
   $("gatherBtn").addEventListener("click", gather);
@@ -1914,10 +2205,10 @@ function wire(){
       [{label:"Erase", cls:"", fn:()=>{ try{
          localStorage.removeItem(LS); }catch(e){}
          S=defaultState(); S.seenIntro=true; ui.screen="play";
-         resetTrib(); ui._strain=0; ui._accent=null; ui._brewKey=null;
+         resetTrib(); clearField(); ui._strain=0; ui._accent=null; ui._brewKey=null;
          document.documentElement.style.setProperty("--strain","0");
          closeModal(true);
-         buildNodes(); buildPalaceUI(); buildFurnaceUI();
+         buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildField(); measureField();
          document.body.classList.remove("big");
          $("furnacePanel").dataset.open="0";
          renderLog();
@@ -1934,7 +2225,7 @@ function wire(){
         t.closest("button, input, select, textarea, [role='button']"));
       if(onControl) return;
       e.preventDefault();
-      if(ui.screen==="play") breath();
+      if(ui.screen==="play") drawIn();
       return;
     }
     if(k==="g" && ui.screen==="play") gather();
@@ -1947,6 +2238,15 @@ function wire(){
     }
   });
   window.addEventListener("beforeunload", save);
+
+  /* The field is measured, never guessed. A layout read in a resize
+     handler is not a layout read in render() (R8). */
+  if(window.ResizeObserver){
+    const ro=new ResizeObserver(()=>measureField());
+    ro.observe($("field"));
+  }
+  window.addEventListener("resize", measureField);
+  window.addEventListener("orientationchange", measureField);
 }
 function toggleFurnace(){
   const p=$("furnacePanel");
@@ -1958,7 +2258,9 @@ function toggleFurnace(){
 function boot(){
   load();
   document.body.classList.toggle("big", !!S.opts.big);
-  buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildCondenseUI(); wire(); renderLog(); render();
+  buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildCondenseUI();
+  buildField(); measureField();
+  wire(); renderLog(); render();
   setText($("buildLine"), "v"+VERSION);
   setProp($("buildLine"), "title", "One screen · no offline · the Golden Core is the last realm built");
   if(!S.seenIntro){
@@ -1968,8 +2270,8 @@ function boot(){
       "<p>A cave above the river. One candle. Eighty years.</p>"+
       "<p>Qi is in everything - the stone, the rain, the dead air of this cave. "+
       "It has never once waited to be taken.</p>"+
-      "<p>What you gather, you grow. What you leave ungathered stays a mortal "+
-      "with a cracked spirit root, and a clock in the corner.</p>"+
+      "<p>Some of it comes to you on its own. Most of it hangs in the air, and "+
+      "hangs for only a few seconds. What you take with your hand, you keep.</p>"+
       "<p class='quote'>Breathe. The mountain is patient. You are not.</p>",
       [{label:"Begin", cls:"accent", fn:()=>{ closeModal(); ui.screen="play";
         log("A cave above the river. One candle. Eighty years.","hi"); }}]);
