@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.0.0 — The rewrite: nine realms, nine tribulations
+
+- **Nine realms**, not four: Body Tempering through Great Ascension. Every
+  realm ends in a named heavenly tribulation; nine tribulations, nine
+  crossings, and a real ending at the top (Ascension, Defiance — or
+  Refusal, if the key is set down on the ledge).
+- **The tribulation is a generic engine**: each realm brings bolt count,
+  weave cost, name and flavour through its data record. Shields are woven
+  from herbs, Thunder Scar and grid nodes; what the heart demon was paid
+  stands at your shoulder and takes a bolt. Defiance doubles the thunder.
+  Failing costs the key and a quarter of the remaining years — never the
+  last year.
+- **Offline progress**: bound qi, gardens and the furnace keep working
+  while the tab is closed (capped at 12h, modulated by the Soul Echo
+  perk). "While you were away" reports what came of it, out loud.
+- **Achievements** (21, several titled, +2 karma each) and a **Chronicle**
+  holding the lifetime record and save export/import.
+- **Karma perks** number six now: Root of Life, Etched Meridian, Karmic
+  Hand, Thunder Scar, Soul Echo, Herb Memory.
+- **Save v2.** A 0.4.x (v1) save migrates on load: realms and layers keep
+  their place, the Conception Vessel and the nine palaces land where they
+  always were, and Foundation / Nine-Turn pills are refunded as
+  Tribulation Keys. Nothing is discarded.
+- **One economy**: grid node costs and values are generated from a single
+  per-realm scale (`makeGrid`), and furnace qi costs scale with the realm,
+  so the curve keeps its shape from the first pill to the last.
+- Coding rules R1–R9 carried over unchanged; `test/` gains a jsdom
+  harness and 95 black-box flow assertions.
+
 ## 0.1.0 — Second Realm content (Qi Condensation)
 
 ## 0.2.0 — The Fourth Realm (Golden Core)

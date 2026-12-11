@@ -1,0 +1,2584 @@
+<!DOCTYPE html>
+<!--
+  =====================================================================
+  NINE TRIBULATIONS "The Vessel Whole"
+  Version 0.4.5
+  Single file. No dependencies. No networking. LocalStorage.
+
+  0.4.5 FIXES
+  - openBreakthrough() carried a `blocked` local that nothing read (R6).
+  - #brewText was cached on the recipe key alone, but the text also depends
+    on the furnace. A new life or a full erase could therefore leave
+    "Refining ..." painted over a furnace that is gone. The cache key is now
+    the whole state the string is built from, so no caller has to remember
+    to invalidate it (R6/R8).
+  - A crossing into a realm this build has not built is now refused BEFORE a
+    pill, a point of qi or a single year moves (R2), and finishTrib() returns
+    the player to a screen they can act from if the far side is somehow
+    missing, instead of closing the dialog behind them (R3/R4).
+  - Impurity is only reported as BLOCKED where a seal actually exists.
+    spendAndAdvance() has no impurity gate, so an open layer never was
+    blocked and the panel no longer claims it was (R7).
+  - A save with no `years` field is repaired to 80 + the Root of Life bonus,
+    not to a bare 80 (R5).
+
+  CODING RULES - follow these on every change to this file
+  ---------------------------------------------------------------------
+  R1. ENGLISH ONLY. Code, comments, data labels, UI copy and log lines are
+      in English. Exceptions: established loanwords ("qi", "dao", "karma"),
+      and proper nouns whose only English form is a romanization.
+  R2. ONE OWNER PER VALUE. Each resource (qi, herbs, years, pills) is
+      deducted by exactly one function that re-validates affordability
+      before spending. Callers state intent; they never pre-deduct.
+      Since 0.4.1 that owner is pay() for herbs/qi/years and spendPill()
+      for pills, so a multi-resource cost is spent atomically or not at
+      all.
+  R3. A MODAL IS A GATE, NOT A DESTINATION. ui.screen is owned by the code
+      that opens and closes dialogs. Closing any dismissible dialog
+      returns the sim to "play".
+  R4. MANDATORY DIALOGS ARE LOCKED. Anything the player must act on (the
+      intro, an ending, the wheel, the tribulation prep, the judgement) is
+      created with locked=true, so Escape or a stray key cannot strand the
+      sim on a screen with no way forward.
+  R5. NEVER TRUST A SAVE. Everything read from localStorage is validated
+      against its schema first. Unknown enum values, missing fields and
+      non-finite numbers are repaired or discarded - never used raw.
+      load() builds a fresh state and assigns it only when nothing can
+      throw; a half-repaired S must never be autosaved.
+  R6. NO DEAD CODE. A field that is written but never read is deleted, or
+      given a reader in the same change. Duplicate object keys are a bug.
+  R7. NO SILENT NO-OPS. A control that cannot act is visibly disabled and
+      says why. A branch whose outcomes are identical is a bug. A refusal
+      the player caused is stated out loud.
+  R8. RENDER IS HOT. render() runs every frame. DOM writes go through
+      setText / setHTML / setStyle / setProp / setCls / setDisabled and
+      fire only on real change. No render() path may rebuild DOM nodes.
+  R9. CHANGES ARE TRACEABLE. Every fix carries enough context that the
+      diff explains itself.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nine Tribulations · v0.4.5</title>
+<style>
+:root{
+  --paper:#efe6d2;
+  --paper-2:#e5d9be;
+  --paper-hi:#fbf6ea;
+  --ink:#241f19;
+  --ink-soft:#5b5244;
+  --ink-faint:#93876f;
+  --jade:#5f8f74;
+  --gold:#9c7a35;
+  --gold-soft:rgba(156,122,53,.35);
+  --cinnabar:#a03328;
+  --violet:#6d5a8c;
+  --accent:var(--jade);
+  --line:rgba(60,50,34,.24);
+  --shadow:0 2px 0 rgba(60,45,20,.10);
+  --fs:16px;
+  /* Impurity tint of the scene backdrop. Written by render() only when the
+     rounded tint step changes, never every frame. */
+  --strain:0;
+  --font:"Iowan Old Style","Palatino Linotype",Palatino,"Songti SC","STSong",Georgia,"Times New Roman",serif;
+}
+body.big{--fs:18px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:var(--font);
+  font-size:var(--fs);
+  color:var(--ink);
+  background:
+    radial-gradient(130% 90% at 50% -12%, rgba(255,252,240,.75), transparent 55%),
+    radial-gradient(120% 100% at 50% 115%, rgba(90,70,35,.14), transparent 55%),
+    repeating-linear-gradient(0deg, rgba(70,55,25,.02) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(90deg, rgba(70,55,25,.015) 0 3px, transparent 3px 7px),
+    var(--paper);
+  -webkit-tap-highlight-color:transparent;
+}
+/* The fixed scroll frame: a gold hairline inset around the whole page,
+   with a second darker line just inside it. Pure decoration, never
+   interactive (R8: written once by CSS, never touched by render()). */
+body::before{
+  content:"";position:fixed;inset:7px;pointer-events:none;z-index:45;
+  border:1px solid var(--gold-soft);border-radius:6px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.5), inset 0 0 34px rgba(90,65,25,.10);
+}
+button{font:inherit;color:inherit}
+
+/* ---------- ambient particle canvas (scenery, never state) ---------- */
+#ambient{position:fixed;inset:0;z-index:0;pointer-events:none}
+
+/* ---------- layout ---------- */
+#app{
+  position:relative;z-index:1;
+  max-width:1060px;margin:0 auto;padding:14px 16px 46px;
+  min-height:100%;display:flex;flex-direction:column;gap:12px;
+}
+header#hud{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px 14px 12px;
+  border-top:2px solid var(--gold-soft);
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg, rgba(255,252,242,.65), rgba(255,252,242,0));
+}
+#realmName{
+  font-size:1.3em;letter-spacing:.04em;font-weight:700;
+  border-left:4px solid var(--cinnabar);padding-left:12px;line-height:1.1;
+}
+#realmName small{
+  display:block;color:var(--gold);font-size:.62em;letter-spacing:.28em;
+  text-transform:uppercase;font-weight:600;
+}
+#layerText{
+  color:var(--ink-soft);letter-spacing:.14em;text-transform:uppercase;
+  font-size:.78em;border:1px solid var(--line);border-radius:999px;padding:3px 12px;
+  background:rgba(255,255,255,.45);
+}
+.spacer{flex:1}
+#lifespan{
+  font-variant-numeric:tabular-nums;letter-spacing:.04em;
+  border:1.5px solid var(--gold-soft);border-radius:4px;padding:4px 14px;
+  background:
+    radial-gradient(circle at 88% 50%, rgba(160,51,40,.12), transparent 60%),
+    rgba(255,255,255,.55);
+  white-space:nowrap;box-shadow:var(--shadow);
+}
+#lifespan.low{border-color:var(--cinnabar);color:var(--cinnabar);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{background:rgba(160,51,40,.14)}}
+
+main{display:grid;grid-template-columns:1fr;gap:12px}
+main>*{min-height:0}
+@media(min-width:800px){main{grid-template-columns:1.05fr .95fr;align-items:start}}
+
+/* ---------- panels: the bordered scroll cards ---------- */
+.panel{
+  position:relative;
+  background:linear-gradient(180deg, rgba(255,252,243,.78), rgba(243,233,213,.72));
+  border:1px solid var(--line);border-radius:5px;padding:14px 14px 12px;
+  box-shadow:
+    inset 0 0 0 3px rgba(255,255,255,.30),
+    inset 0 0 0 4px var(--gold-soft),
+    0 2px 10px rgba(70,50,20,.10);
+  overflow:hidden;
+}
+/* Gold corner marks, top-left and bottom-right; the inner double box-shadow
+   above completes the frame. */
+.panel::before,.panel::after{
+  content:"";position:absolute;width:16px;height:16px;pointer-events:none;
+  border:2px solid var(--gold);opacity:.75;
+}
+.panel::before{top:5px;left:5px;border-right:none;border-bottom:none;border-radius:3px 0 0 0}
+.panel::after{bottom:5px;right:5px;border-left:none;border-top:none;border-radius:0 0 3px 0}
+h2{
+  font-size:.76em;letter-spacing:.24em;text-transform:uppercase;
+  color:var(--ink-faint);margin:0 0 10px;font-weight:600;
+  display:flex;align-items:center;gap:8px;
+}
+h2::before{
+  content:"";width:9px;height:9px;flex:0 0 9px;background:var(--cinnabar);
+  border-radius:2px;transform:rotate(45deg);box-shadow:0 0 0 1px rgba(160,51,40,.3);
+}
+h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--gold-soft),transparent)}
+
+/* ---------- scene ---------- */
+/* No transition on background: the backdrop is entirely gradients, and
+   background-image does not interpolate. It snapped anyway, so the
+   declaration was scenery pretending to be motion (R6, removed 0.4.1). */
+#scene{
+  position:relative;overflow:hidden;min-height:420px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  border-radius:4px;
+  background:
+    radial-gradient(60% 55% at 50% 78%, rgba(216,166,84,.30), transparent 70%),
+    radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%);
+}
+/* The Dao watermark: pure decoration behind the figure (R6: read by the
+   compositor only, like all CSS art in this file). */
+#scene::before{
+  content:"\9053"; /* Dao */
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  font-size:210px;line-height:1;color:rgba(36,31,25,.05);
+  pointer-events:none;z-index:0;user-select:none;
+}
+@media(max-width:560px){#scene{min-height:360px}#scene::before{font-size:150px}}
+#scene.r1{background:
+  radial-gradient(70% 55% at 50% 80%, rgba(150,170,200,.34), transparent 72%),
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
+#scene.r2{background:
+  radial-gradient(80% 50% at 50% 90%, rgba(255,255,255,.7), transparent 70%),
+  radial-gradient(60% 40% at 50% 30%, rgba(109,90,140,.28), transparent 70%),
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
+#scene.r3{background:
+  radial-gradient(70% 55% at 50% 85%, rgba(168,130,58,.28), transparent 72%),
+  radial-gradient(80% 60% at 50% 35%, rgba(109,90,140,.34), transparent 74%),
+  radial-gradient(85% 65% at 50% 55%, rgba(160,51,40,var(--strain)), transparent 78%)}
+/* The figure is scenery. Motes are the only interactive thing in
+   the scene, so the figure carries no cursor, focus ring or press state. */
+#figureWrap{
+  width:190px;height:210px;display:grid;place-items:center;
+  border-radius:50%;position:relative;z-index:1;
+}
+#figure{width:100%;height:100%}
+#figure .body{fill:var(--ink);opacity:.88}
+#figure .halo{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.5;
+  stroke-dasharray:4 7;animation:haloTurn 24s linear infinite}
+@keyframes haloTurn{to{stroke-dashoffset:220}}
+.readout{text-align:center;font-variant-numeric:tabular-nums;position:relative;z-index:1}
+.readout b{
+  font-size:1.7em;display:block;letter-spacing:.02em;
+  text-shadow:0 1px 0 rgba(255,255,255,.6);
+}
+.readout span{color:var(--ink-soft);font-size:.85em;letter-spacing:.05em}
+
+/* ---------- qi field ---------- */
+/* The field is a pointer-transparent layer over the scene. Only the motes
+   themselves take pointer events, so nothing else in the scene moves. */
+#field{position:absolute;inset:0;pointer-events:none;z-index:2}
+.mote{
+  position:absolute;left:0;top:0;
+  width:34px;height:34px;margin:-17px 0 0 -17px;
+  border-radius:50%;
+  display:grid;place-items:center;
+  font-size:.7em;font-weight:700;line-height:1;
+  font-variant-numeric:tabular-nums;
+  color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35);
+  pointer-events:auto;cursor:pointer;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  border:1.5px solid rgba(255,255,255,.85);
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
+    var(--accent);
+  box-shadow:0 1px 6px rgba(0,0,0,.22), inset 0 0 6px rgba(255,255,255,.25);
+  transition:opacity .2s ease-out;
+  will-change:transform;
+  animation:motePulse 2.4s ease-in-out infinite;
+}
+@keyframes motePulse{
+  50%{box-shadow:0 1px 6px rgba(0,0,0,.22), 0 0 12px 3px rgba(255,250,230,.40), inset 0 0 6px rgba(255,255,255,.3)}
+}
+/* Every kind names itself. buildField and newMote write this class, so it
+   needs a rule or it is a write with no reader (R6, 0.4.1). */
+.mote.m-loose{
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 58%),
+    var(--accent);
+  box-shadow:0 1px 6px rgba(0,0,0,.22), inset 0 0 6px rgba(255,255,255,.25);
+}
+.mote.wilt{opacity:.42;animation:none}
+.mote.gone{opacity:0;animation:none}
+.mote.m-dense{
+  width:46px;height:46px;margin:-23px 0 0 -23px;font-size:.74em;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.98), rgba(255,255,255,0) 58%),
+    var(--gold);
+  box-shadow:0 0 0 2px rgba(156,122,53,.30), 0 1px 6px rgba(0,0,0,.22), 0 0 14px 2px rgba(200,160,70,.35);
+}
+.mote.m-foul{
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.92), rgba(255,255,255,0) 58%),
+    var(--cinnabar);
+  box-shadow:0 0 0 2px rgba(160,51,40,.32), 0 1px 6px rgba(0,0,0,.24), 0 0 12px 2px rgba(160,51,40,.30);
+}
+#fieldKey{display:flex;gap:14px;flex-wrap:wrap;font-size:.78em;color:var(--ink-faint);margin-top:8px;letter-spacing:.03em}
+#fieldKey .key{display:inline-flex;align-items:center;gap:5px}
+#fieldKey i{width:11px;height:11px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.18);box-shadow:0 0 5px rgba(0,0,0,.12)}
+#fieldKey .k-loose i{background:var(--accent)}
+#fieldKey .k-dense i{background:var(--gold)}
+#fieldKey .k-foul i{background:var(--cinnabar)}
+#fieldMeta{font-size:.8em;color:var(--ink-faint);margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+
+/* ---------- progress ---------- */
+#barOuter{
+  height:15px;border:1px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(60,50,34,.12);position:relative;
+  box-shadow:inset 0 1px 3px rgba(60,40,10,.22);
+}
+#barFill{
+  height:100%;width:0%;background:linear-gradient(90deg, rgba(255,255,255,.30), rgba(255,255,255,0) 45%), var(--accent);
+  transition:width .12s linear;box-shadow:0 0 8px rgba(0,0,0,.10);
+}
+#barOuter.sealed #barFill{background:linear-gradient(90deg, rgba(255,255,255,.22), rgba(255,255,255,0) 45%), var(--cinnabar)}
+#barLabel{font-size:.8em;color:var(--ink-soft);margin-top:5px;display:flex;justify-content:space-between;gap:8px;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* Brush-ink action buttons: dark lacquer with a gold hairline inside. */
+button.act{
+  flex:1 1 150px;min-height:50px;padding:11px 16px;cursor:pointer;
+  border:1px solid #16120e;border-radius:4px;
+  background:linear-gradient(180deg,#332b22,#221c15);
+  color:var(--paper-hi);
+  letter-spacing:.14em;font-weight:600;font-size:.92em;
+  box-shadow:inset 0 0 0 1px rgba(156,122,53,.40), var(--shadow);
+  transition:transform .08s, opacity .2s, box-shadow .2s;
+}
+button.act:hover:not(:disabled){transform:translateY(-1px);box-shadow:inset 0 0 0 1px rgba(200,165,85,.6), 0 3px 8px rgba(60,40,10,.25)}
+button.act.ghost{
+  background:rgba(255,255,255,.45);color:var(--ink);
+  border:1.5px solid var(--ink);box-shadow:var(--shadow);
+}
+button.act:disabled{opacity:.35;cursor:not-allowed}
+button.act.ready{
+  background:linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--accent);
+  border-color:rgba(0,0,0,.35);color:#fff;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 3px var(--gold-soft);
+  animation:ready 1.5s infinite;
+}
+@keyframes ready{50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 7px rgba(156,122,53,.14)}}
+button.mini{
+  border:1px solid var(--line);border-radius:3px;
+  background:linear-gradient(180deg, rgba(255,255,255,.75), rgba(240,230,210,.65));
+  padding:5px 11px;cursor:pointer;font-size:.85em;letter-spacing:.03em;
+  box-shadow:var(--shadow);
+}
+button.mini:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft), var(--shadow)}
+button.mini:disabled{opacity:.4;cursor:not-allowed}
+button.mini.on{background:var(--ink);color:var(--paper-hi);border-color:var(--ink)}
+
+/* ---------- impurity ledger (every realm) ---------- */
+#impurityWrap{margin-top:12px}
+#impurityWrap.blocked #impurityLabel{color:var(--cinnabar)}
+#impurityBar{
+  height:9px;border:1px solid var(--line);border-radius:999px;overflow:hidden;
+  background:rgba(60,50,34,.12);box-shadow:inset 0 1px 2px rgba(60,40,10,.2);
+}
+#impurityFill{height:100%;width:0;background:linear-gradient(90deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--cinnabar);transition:width .2s linear}
+#impurityLabel{
+  font-size:.8em;color:var(--ink-soft);margin-top:5px;
+  display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  letter-spacing:.03em;font-variant-numeric:tabular-nums;
+}
+#impurityNote{font-size:.8em;color:var(--ink-faint);margin-top:5px}
+
+/* ---------- condensing stance ---------- */
+#condenseRow{
+  display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+  margin-top:12px;font-size:.85em;
+}
+
+/* ---------- meridian ---------- */
+#meridianWrap{position:relative;min-height:100px}
+#meridianWrap[hidden]{display:none}
+#spine{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#spine path{fill:none;stroke:var(--gold-soft);stroke-width:2;stroke-linecap:round;stroke-dasharray:2 5}
+#spine path.lit{stroke:var(--accent);opacity:.75}
+#nodeList{display:flex;flex-direction:column;gap:6px;position:relative}
+.node{
+  display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:10px;
+  width:100%;text-align:left;padding:7px 12px;cursor:pointer;
+  border:1px solid var(--line);border-radius:3px;
+  background:linear-gradient(180deg, rgba(255,255,255,.65), rgba(243,233,213,.55));
+  transition:border-color .15s, box-shadow .15s;
+}
+.node:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft)}
+.node:disabled{opacity:.55;cursor:not-allowed}
+.node.owned{border-color:var(--accent);background:rgba(95,143,116,.15);box-shadow:inset 0 0 0 1px rgba(95,143,116,.3)}
+.node .dot{
+  width:16px;height:16px;border-radius:50%;border:2px solid var(--ink-soft);justify-self:center;
+}
+.node.owned .dot{background:var(--accent);border-color:var(--accent);box-shadow:0 0 6px rgba(95,143,116,.5)}
+.node .nm{display:flex;flex-direction:column;line-height:1.15}
+.node .cost{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:.9em;color:var(--ink-soft)}
+.node.milestone{border-style:dashed}
+
+/* ---------- golden core palaces (Fourth Realm) ---------- */
+#palaceWrap[hidden]{display:none}
+#palaceSummary{font-size:.85em;color:var(--ink-soft);margin-bottom:8px;line-height:1.5}
+#palaceGrid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;position:relative;
+}
+.palace{
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;
+  min-height:84px;text-align:left;padding:9px;cursor:pointer;
+  border:1px solid var(--line);border-radius:4px;
+  background:linear-gradient(180deg, rgba(255,255,255,.65), rgba(243,233,213,.55));
+  transition:border-color .15s, box-shadow .15s;
+}
+.palace:hover:not(:disabled){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-soft)}
+.palace:disabled{opacity:.55;cursor:not-allowed}
+.palace.owned{border-color:var(--accent);background:rgba(109,90,140,.15)}
+.palace.lineReady{box-shadow:inset 0 0 0 2px rgba(95,143,116,.45)}
+.palace .cell{font-size:.72em;letter-spacing:.14em;color:var(--gold);font-weight:700}
+.palace .nm{font-weight:700;line-height:1.1}
+.palace .eff,.palace .cost{font-size:.82em;color:var(--ink-soft);line-height:1.25}
+.palace.owned .cost{color:var(--ink)}
+@media(max-width:430px){
+  .palace{min-height:76px;padding:7px;gap:3px}
+  .palace .eff,.palace .cost{font-size:.76em}
+}
+
+/* ---------- resources / furnace ---------- */
+.res{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums}
+.res b{font-size:1.1em}
+.recipe{
+  display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;
+  border-top:1px dashed var(--gold-soft);padding:8px 0;
+}
+.recipe:first-of-type{border-top:0}
+.recipe .meta{font-size:.85em;color:var(--ink-soft)}
+#brewBox{margin-top:8px;font-size:.85em;color:var(--ink-soft)}
+#brewBar{height:8px;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:4px;background:rgba(60,50,34,.10)}
+#brewBar[hidden]{display:none}
+#brewFill{height:100%;width:0;background:linear-gradient(90deg, rgba(255,255,255,.3), rgba(255,255,255,0) 50%), var(--gold)}
+#furnacePanel{margin-top:10px;border-top:2px solid var(--gold-soft);padding-top:10px}
+#furnacePanel[hidden]{display:none}
+
+/* ---------- log ---------- */
+#log{
+  display:flex;flex-direction:column;gap:5px;font-size:.88em;line-height:1.5;
+  max-height:11em;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;
+}
+#log p{margin:0;color:var(--ink-soft);border-left:2px solid var(--gold-soft);padding-left:10px}
+#log p.hi{color:var(--ink);border-left:3px solid var(--accent);font-weight:600}
+#log p.bad{color:var(--cinnabar);border-left-color:var(--cinnabar)}
+#logMeta{font-size:.78em;color:var(--ink-faint);margin-top:6px}
+
+/* ---------- modal: an imperial summons on paper ---------- */
+#overlay{
+  position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:18px;
+  background:
+    radial-gradient(90% 90% at 50% 50%, rgba(28,22,14,.45), rgba(20,16,10,.72));
+}
+#overlay[hidden]{display:none}
+#modal{
+  position:relative;
+  max-width:520px;width:100%;max-height:88vh;overflow:auto;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(255,255,255,.6), transparent 60%),
+    var(--paper);
+  border:2px solid var(--ink);border-radius:4px;padding:22px 20px 18px;
+  box-shadow:
+    inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--gold-soft),
+    0 14px 40px rgba(15,10,5,.5);
+}
+#modal h3{margin:0 0 4px;font-size:1.25em;letter-spacing:.04em}
+#modal .sub{
+  color:var(--gold);font-size:.76em;letter-spacing:.3em;text-transform:uppercase;
+  margin-bottom:14px;padding-bottom:10px;
+  border-bottom:1px solid var(--gold-soft);
+}
+#modalBody{line-height:1.6}
+#modalBody p{margin:0 0 9px}
+#modalBody ul{margin:0 0 10px;padding-left:20px}
+#modalBody .warn{color:var(--cinnabar)}
+#modalBody .ok{color:var(--jade)}
+#modalBody .quote{
+  font-style:italic;color:var(--ink-soft);border-left:3px solid var(--cinnabar);
+  padding-left:12px;margin:12px 0;
+}
+#modalBody .big-num{font-size:1.5em;font-variant-numeric:tabular-nums;font-weight:700}
+#modalActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px dashed var(--gold-soft)}
+#modalActions button{
+  flex:1 1 140px;min-height:46px;border-radius:4px;cursor:pointer;
+  border:1px solid #16120e;
+  background:linear-gradient(180deg,#332b22,#221c15);
+  color:var(--paper-hi);font-weight:600;letter-spacing:.06em;
+  box-shadow:inset 0 0 0 1px rgba(156,122,53,.40), var(--shadow);
+}
+#modalActions button.ghost{
+  background:rgba(255,255,255,.5);color:var(--ink);border:1.5px solid var(--ink);box-shadow:var(--shadow);
+}
+#modalActions button.accent{
+  background:linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 50%), var(--accent);
+  border-color:rgba(0,0,0,.35);color:#fff;
+}
+#modalActions button:disabled{opacity:.4;cursor:not-allowed}
+
+/* ---------- flash / ceremony ---------- */
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:var(--ink);z-index:60}
+#flash.go{animation:flash 1.1s ease-out}
+@keyframes flash{0%{opacity:.85}20%{opacity:.1}100%{opacity:0}}
+#toast{
+  position:fixed;left:50%;bottom:58px;transform:translateX(-50%);
+  background:var(--ink);color:var(--paper-hi);padding:9px 16px;border-radius:4px;
+  font-size:.88em;letter-spacing:.03em;opacity:0;transition:opacity .3s;z-index:70;pointer-events:none;max-width:90vw;
+  border:1px solid var(--gold-soft);box-shadow:0 4px 14px rgba(15,10,5,.35);
+}
+#toast.show{opacity:.96}
+
+footer#foot{
+  position:sticky;bottom:0;z-index:5;margin-top:auto;
+  display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  border-top:1px solid var(--gold-soft);padding-top:8px;color:var(--ink-faint);font-size:.78em;
+  background:linear-gradient(to bottom, rgba(239,230,210,.0), var(--paper) 45%);
+  letter-spacing:.05em;
+}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<canvas id="ambient" aria-hidden="true"></canvas>
+<div id="app">
+
+  <header id="hud">
+    <div id="realmName">Body Tempering <small>First Realm</small></div>
+    <div id="layerText">-</div>
+    <div class="spacer"></div>
+    <div id="lifespan" title="Years of life remaining. When it reaches zero, you die and are reborn.">Life: <span id="yearsText">80</span> yr</div>
+  </header>
+
+  <main>
+    <!-- ============ LEFT: SCENE + PROGRESS ============ -->
+    <section class="panel" id="scenePanel">
+      <div id="scene">
+        <div id="field" aria-hidden="true"></div>
+        <div id="figureWrap">
+          <svg id="figure" viewBox="0 0 200 220" aria-hidden="true">
+            <circle class="halo" cx="100" cy="150" r="72"/>
+            <circle class="halo" cx="100" cy="150" r="86" opacity=".25"/>
+            <path class="body" d="M100 44c-11 0-19 9-19 20 0 8 4 15 9 18-16 6-27 20-31 38-3 14-4 26-4 34 0 6 5 9 12 9h66c7 0 12-3 12-9 0-8-1-20-4-34-4-18-15-32-31-38 5-3 9-10 9-18 0-11-8-20-19-20z"/>
+            <path class="body" d="M52 168c-12 2-22 6-22 12s14 10 32 10h76c18 0 32-4 32-10s-10-10-22-12c-14 5-31 7-48 7s-34-2-48-7z" opacity=".75"/>
+          </svg>
+        </div>
+        <div class="readout">
+          <b id="qiText">0</b>
+          <span>qi &nbsp;·&nbsp; <span id="passiveText">0</span>/s bound &nbsp;·&nbsp; <span id="moteText">+2</span> per mote</span>
+        </div>
+      </div>
+
+      <div id="fieldKey">
+        <span class="key k-loose"><i></i>qi mote</span>
+        <span class="key k-dense"><i></i>dense · ×4</span>
+        <span class="key k-foul"><i></i>foul · ×3 and +1 residue</span>
+      </div>
+      <div id="fieldMeta"></div>
+
+      <div style="margin-top:12px">
+        <div id="barOuter"><div id="barFill"></div></div>
+        <div id="barLabel"><span id="barNow">qi 0</span><span id="barNeed">need 20</span></div>
+        <div id="reqLine" style="font-size:.85em;color:var(--cinnabar);margin-top:4px"></div>
+      </div>
+
+      <div id="impurityWrap">
+        <div id="impurityBar"><div id="impurityFill"></div></div>
+        <div id="impurityLabel">
+          <span id="impurityNow">impurity 0 / 100</span>
+          <span id="impurityHint"></span>
+        </div>
+        <div id="impurityNote">Residue from pills and from red motes · only the Pill of Clarity lifts it</div>
+      </div>
+
+      <div class="actions">
+        <button class="act ghost" id="mainBtn" disabled>ADVANCE</button>
+      </div>
+
+      <div id="condenseRow">
+        <span style="color:var(--ink-faint)">Condense:</span>
+        <button class="mini" data-condense="careful">Careful</button>
+        <button class="mini" data-condense="rushed">Rushed</button>
+        <span id="condenseWhy" style="color:var(--ink-faint)"></span>
+      </div>
+    </section>
+
+    <!-- ============ RIGHT: MERIDIAN + RESOURCES ============ -->
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <section class="panel">
+        <h2 id="progressionTitle">Conception Vessel - twelve channels</h2>
+        <div id="meridianWrap">
+          <svg id="spine" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
+            <path id="spinePath" d="M5 2 C 3 30, 7 60, 5 98"/>
+          </svg>
+          <div id="nodeList"></div>
+        </div>
+        <div id="palaceWrap" hidden>
+          <div id="palaceSummary"></div>
+          <div id="palaceGrid"></div>
+        </div>
+        <div id="bonusLine" style="font-size:.82em;color:var(--ink-soft);margin-top:8px"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Cave</h2>
+        <div class="res">
+          <span>Herbs <b id="herbText">0</b></span>
+          <span>Pills <b id="pillText">0</b></span>
+          <button class="mini" id="gatherBtn">Gather herbs <span style="color:var(--ink-faint)">(G)</span></button>
+          <span id="gardenText" style="color:var(--ink-faint);font-size:.85em"></span>
+        </div>
+        <div style="margin-top:10px">
+          <button class="mini" id="furnaceBtn" disabled>Furnace - locked (B)</button>
+        </div>
+        <div id="furnacePanel" hidden>
+          <div id="recipeList"></div>
+          <div id="brewBox">
+            <span id="brewText">The furnace is cold.</span>
+            <div id="brewBar" hidden><div id="brewFill"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Dao Record</h2>
+        <div id="log"></div>
+        <div id="logMeta"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="foot">
+    <span id="buildLine">v0.4.5</span>
+    <span style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="mini" id="soundBtn">Sound: on</button>
+      <button class="mini" id="textBtn">Text: normal</button>
+      <button class="mini" id="resetBtn">Erase all</button>
+    </span>
+  </footer>
+</div>
+
+<div id="overlay" hidden><div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <h3 id="modalTitle"></h3><div class="sub" id="modalSub"></div>
+  <div id="modalBody"></div><div id="modalActions"></div>
+</div></div>
+<div id="flash"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   NINE TRIBULATIONS, version 0.4.5
+   See the coding rules (R1-R9) and the changelog in the comment at the
+   top of this file.
+   ===================================================================== */
+(function(){
+const $ = id => document.getElementById(id);
+const LS = "nine-tribulations";
+const VERSION = "0.4.5";
+
+/* ---------------------------- static data --------------------------- */
+const SEALS = {
+  plain:       { pill:"qi", odds:0.75, cta:"ATTEMPT BREAKTHROUGH",
+                 line:"A sealed layer. One pill, one roll." },
+  turbid:      { pill:"qi", odds:0.75, cta:"ATTEMPT THE TURBID GATE", maxImpurity:30,
+                 line:"The gate admits only a clear sea." },
+  demon:       { pill:"qi", odds:0.75, cta:"FACE THE HEART DEMON",
+                 bargain:true, bargainBase:30, bargainPerRush:5, bargainShield:1,
+                 line:"It wears your own face, and it has been counting." },
+  tribulation: { pill:"found", odds:0.60, cta:"ATTEMPT FOUNDATION",
+                 require:{ nodes:12 },
+                 line:"Beyond this is the tribulation. Beyond the tribulation is the road." },
+  summit:      { pill:"core", odds:0.55, cta:"CROSS THE SUMMIT", turnBack:true,
+                 line:"Nine palaces, one door. Beyond it there is nothing built." }
+};
+
+const REALMS = [
+  { name:"Body Tempering", stage:"First Realm",  cost:20,    growth:2.1, layers:9, years:5,
+    accent:"#5f8f74", seals:{3:"plain",6:"plain",9:"plain"}, condense:false },
+  { name:"Qi Condensation", stage:"Second Realm", cost:400,  growth:2.6, layers:9, years:25,
+    accent:"#a8823a", seals:{5:"turbid",9:"demon"}, condense:true },
+  { name:"Foundation Establishment", stage:"Third Realm", cost:20000, growth:1, layers:1, years:200,
+    accent:"#9c3b2e", seals:{1:"tribulation"}, condense:false },
+  { name:"Golden Core", stage:"Fourth Realm", cost:120000, growth:2.0, layers:9, years:40,
+    accent:"#6d5a8c", seals:{4:"plain",9:"summit"}, condense:false }
+];
+
+const NODES = [
+  { name:"Huiyin",   cost:15,    value:2,   focus:1 },
+  { name:"Guanyuan", cost:32,    value:3 },
+  { name:"Qihai",    cost:67,    value:6 },
+  { name:"Shimen",   cost:140,   value:11,  focus:1 },
+  { name:"Shuifen",  cost:295,   value:17 },
+  { name:"Xiawan",   cost:620,   value:29 },
+  { name:"Jianli",   cost:1300,  value:48,  focus:1 },
+  { name:"Zhongwan", cost:2730,  value:81 },
+  { name:"Shangwan", cost:5730,  value:137 },
+  { name:"Juque",    cost:12000, value:231, focus:1 },
+  { name:"Tiantu",   cost:25200, value:390 },
+  { name:"Lianquan", cost:52900, value:662, focus:1 }
+];
+const MILESTONES = [5, 11];
+const isMilestone = i => MILESTONES.indexOf(i)!==-1;
+
+const PALACES = [
+  { name:"Mingtang", cell:"A1", cost:50000,    mult:1.25, effect:"x1.25 draw" },
+  { name:"Yuhu",     cell:"B1", cost:120000,   focus:3,   effect:"+3 focus · +45% per mote" },
+  { name:"Tanzhong", cell:"C1", cost:280000,   mult:1.30, effect:"x1.30 draw" },
+  { name:"Guiming",  cell:"A2", cost:600000,   yield:1.30, effect:"+30% herb yield" },
+  { name:"Zhongshu", cell:"B2", cost:1400000,  mult:1.50, effect:"x1.50 draw", core:true },
+  { name:"Shenque",  cell:"C2", cost:3000000,  odds:0.03, effect:"+3% seal odds" },
+  { name:"Lingtai",  cell:"A3", cost:6500000,  years:1.50, effect:"+50% years per layer-up" },
+  { name:"Yemen",    cell:"B3", cost:14000000, mult:1.45, effect:"x1.45 draw" },
+  { name:"Yuzhen",   cell:"C3", cost:30000000, mult:1.60, brew:0.60, effect:"x1.60 draw · brew -40%" }
+];
+const PALACE_LINE_BONUS = 0.15;
+const PALACE_ALL_FLOW   = 2.00;
+const PALACE_ALL_ODDS   = 0.05;
+
+const IMPURITY_MAX    = 100;
+const IMPURITY_WARN   = 75;
+const IMPURITY_BLOCK  = 70;
+const IMPURITY_FLOW   = 300;
+const CLARITY_PURGE   = 30;
+const LONGEVITY_YEARS = 10;
+
+const IMPURITY = { qi:6, years:5, found:20, core:35 };
+
+/* ------------------------- the qi field ---------------------------- */
+const DRAW_BASE   = 1.0;
+const DRAW_POINT  = 0.15;
+const VALUE_BASE  = 2;
+const VALUE_POINT = 0.15;
+
+const BOUND_SHARE = 0.35;
+const LOOSE_MIN   = 1.4;
+const MOTE_LIFE   = 4.0;
+const POOL_MAX    = 26;
+const CONDENSE_MAX = 6;
+const ABSORB_CD   = 0.16;
+const HAND_CAP    = Math.round(100/ABSORB_CD)/100;
+
+const CHAIN_WINDOW = 1.2;
+const CHAIN_STEP   = 0.05;
+const CHAIN_MAX    = 10;
+
+const FOCUS_PER_POINT = 0.15;
+
+const MOTE_WEIGHT_DENSE = 0.06;
+const MOTE_WEIGHT_FOUL  = 0.04;
+const MOTES = {
+  loose:{ mult:1.0, impurity:0, cls:"m-loose" },
+  dense:{ mult:4.0, impurity:0, cls:"m-dense" },
+  foul: { mult:3.0, impurity:1, cls:"m-foul"  }
+};
+
+const RECIPES = {
+  qiPill:   { herbs:3, qi:500,  dur:8,  give:"qi",      impurity:IMPURITY.qi,
+              label:"Qi-Gathering Pill", effect:"breaks a sealed layer" },
+  longPill: { herbs:3, qi:1000, dur:6,  give:"years",   impurity:IMPURITY.years,
+              grant:LONGEVITY_YEARS, label:"Pill of Longevity",
+              effect:"+"+LONGEVITY_YEARS+" years of life" },
+  clarity:  { herbs:4, qi:1000, dur:10, give:"clarity", label:"Pill of Clarity",
+              purge:CLARITY_PURGE, effect:"cleanses the body" },
+  foundPill:{ herbs:6, qi:5000, dur:15, give:"found",   impurity:IMPURITY.found,
+              label:"Foundation Pill", effect:"the Foundation threshold",
+              realm:2, lockMsg:"You have no business refining such a thing." },
+  coreElixir:{ herbs:8, qi:40000, dur:20, give:"core",  impurity:IMPURITY.core,
+              label:"Nine-Turn Elixir", effect:"the Golden Summit",
+              realm:3, lockMsg:"The furnace cannot hold a Golden Core elixir yet." }
+};
+
+const PERKS = {
+  life:{ name:"Root of Life", tiers:[20,50,120], cost:[10,40,120],
+         desc:t=>"+"+PERKS.life.tiers[t]+" years at the start of every life." },
+  etch:{ name:"Etched Meridian", tiers:[1,4,7],  cost:[20,80,200],
+         desc:t=>"Begin each life with "+PERKS.etch.tiers[t]+" meridian points already cleared." },
+  hand:{ name:"Karmic Hand", tiers:[25,60,120], cost:[30,100,250], oddsPerTier:0.05,
+         desc:t=>"+"+PERKS.hand.tiers[t]+"% draw and +"+
+                 Math.round(PERKS.hand.oddsPerTier*100)+"% odds at every sealed layer." }
+};
+
+const TEASER = ["Nascent Soul","Spirit Transformation","Void Refining","Body Integration",
+  "Great Ascension","Tribulation Crossing","Immortal"];
+
+const GATHER_CD = 10;
+const GARDEN_CD = 12;
+const YEAR_SEC  = 11;
+const DEV_SECS  = 60;
+
+const RUSH_DISCOUNT = 0.70;
+const RUSH_IMPURITY = 15;
+const FAIL_IMPURITY = 12;
+
+const TRIB_SHIELD_BASE  = 3;
+const TRIB_BOLTS        = 3;
+const TRIB_DEFY_BOLTS   = 6;
+const TRIB_BOLT_DAMAGE  = 1;
+const TRIB_BOLT_PERIOD  = 1.6;
+const TRIB_WEAVE_COST   = 2;
+const TRIB_FAIL_YEARS   = 25;
+
+/* The Dao Record trims past this many entries so the save cannot grow
+   without bound (0.4.1). Generous on purpose: 0.2.3 promised the record
+   keeps everything, and a session that outlives 1500 lines is a
+   storage problem, not a design one. */
+const LOG_MAX = 1500;
+
+/* ------------------------------ state ------------------------------ */
+function freshLife(keep){
+  const lifeYears  = keep ? (PERKS.life.tiers[keep.perks.life-1] || 0) : 0;
+  const etchPoints = keep ? (PERKS.etch.tiers[keep.perks.etch-1] || 0) : 0;
+  const s = {
+    qi:0, nodes:NODES.map(()=>false), palaces:PALACES.map(()=>false),
+    realm:0, layer:1,
+    herbs:0, pills:{qi:0,found:0,core:0},
+    brew:null, gatherCd:0, gardenT:0,
+    years:80 + lifeYears,
+    deviation:0,
+    furnace:false, garden:false,
+    impurity:0, rushed:0, demonBargained:false, defied:false,
+    pillsTaken:0, breakthroughs:0, deviances:0,
+    motesTaken:0, motesLost:0,
+    closed:null,
+    closedLife:null,
+    log:[]
+  };
+  for(let i=0;i<etchPoints;i++){ s.nodes[i]=true; }
+  return s;
+}
+function defaultState(){
+  return {
+    v:1,
+    karma:0, lives:1, seenIntro:false,
+    perks:{life:0,etch:0,hand:0},
+    tally:{death:0,ascension:0,defiance:0,refusal:0},
+    titles:[],
+    opts:{sound:true, big:false, condense:"careful"},
+    run:freshLife(null)
+  };
+}
+let S = defaultState();
+let ui = { modal:null, screen:"play", nodeEls:[], palaceEls:[], brewEls:[], condenseEls:[],
+           motes:[], chain:{n:0,t:0},
+           modalLocked:false, trib:null, tribRun:null };
+
+/* --------------------------- save / load --------------------------- */
+/* R7: a save that cannot be written is a thing the player must be told
+   about, and a save that cannot be read is a thing they must be told was
+   thrown away. Both used to be swallowed. */
+let saveWarned = false;
+let loadNote   = null;
+
+function save(){
+  try{
+    localStorage.setItem(LS, JSON.stringify(S));
+    saveWarned = false;
+  }catch(e){
+    if(!saveWarned){
+      saveWarned = true;
+      toast("This browser refused to save. Progress will be lost when the tab closes.");
+    }
+  }
+}
+function num(v, d){ return (typeof v==="number" && isFinite(v)) ? v : d; }
+function intNum(v, d){ return (typeof v==="number" && isFinite(v) && v>=0) ? Math.floor(v) : d; }
+
+function clampImpurity(v){
+  const n = num(v, 0);
+  return Math.max(0, Math.min(IMPURITY_MAX, n));
+}
+
+function load(){
+  let raw=null;
+  try{ raw = localStorage.getItem(LS); }
+  catch(e){ loadNote = "The save could not be read from this browser."; return; }
+  if(!raw) return;
+
+  let d=null;
+  try{ d = JSON.parse(raw); }
+  catch(e){ loadNote = "The stored save was damaged and could not be read."; return; }
+  if(!d || typeof d!=="object"){
+    loadNote = "The stored save was damaged and could not be read."; return;
+  }
+  if(d.v!==undefined && d.v!==1){
+    loadNote = "The stored save is from a newer build and was ignored."; return;
+  }
+
+  const base  = defaultState();
+  const src   = (d.run && typeof d.run==="object") ? d.run : {};
+  const dOpts = (d.opts && typeof d.opts==="object") ? d.opts : {};
+  const dPerk = (d.perks && typeof d.perks==="object") ? d.perks : {};
+  const dTally= (d.tally && typeof d.tally==="object") ? d.tally : {};
+  const dPills= (src.pills && typeof src.pills==="object") ? src.pills : {};
+
+  const out = {
+    v:1,
+    karma:     Math.max(0, num(d.karma, 0)),
+    lives:     Math.max(1, intNum(d.lives, 1)),
+    seenIntro: !!d.seenIntro,
+    opts:{
+      sound: typeof dOpts.sound==="boolean" ? dOpts.sound : base.opts.sound,
+      big:   typeof dOpts.big==="boolean" ? dOpts.big : base.opts.big,
+      condense:(dOpts.condense==="careful" || dOpts.condense==="rushed")
+               ? dOpts.condense : base.opts.condense
+    },
+    perks: Object.assign({}, base.perks),
+    tally: Object.assign({}, base.tally),
+    titles:[],
+    run:   freshLife(null)
+  };
+
+  for(const k of Object.keys(base.perks)){
+    out.perks[k] = Math.min(intNum(dPerk[k], 0), 3);
+  }
+
+  for(const k of Object.keys(base.tally)){
+    out.tally[k] = intNum(dTally[k], 0);
+  }
+
+  out.titles = (Array.isArray(d.titles) ? d.titles : [])
+                 .filter(t => BADGES.indexOf(t)!==-1);
+
+  const run = out.run;
+  run.nodes   = NODES.map((_,i)=> !!(src.nodes && src.nodes[i]));
+  run.palaces = PALACES.map((_,i)=> !!(src.palaces && src.palaces[i]));
+  run.pills   = { qi:intNum(dPills.qi,0),
+                  found:intNum(dPills.found,0),
+                  core: intNum(dPills.core,0) };
+
+  run.realm = Math.min(Math.max(intNum(src.realm,0), 0), REALMS.length-1);
+  run.layer = Math.min(Math.max(intNum(src.layer,1), 1), REALMS[run.realm].layers);
+
+  run.impurity        = clampImpurity(src.impurity);
+  run.rushed          = intNum(src.rushed, 0);
+  run.demonBargained  = !!src.demonBargained;
+  run.defied          = !!src.defied;
+  run.pillsTaken      = intNum(src.pillsTaken, 0);
+  run.breakthroughs   = intNum(src.breakthroughs, 0);
+  run.deviances       = intNum(src.deviances, 0);
+  run.motesTaken      = intNum(src.motesTaken, 0);
+  run.motesLost       = intNum(src.motesLost, 0);
+
+  /* A save with no readable `years` is a damaged save. Repairing it to a bare
+     80 quietly refunded the Root of Life tiers the player paid karma for, and
+     freshLife(S) grants them (R5, 0.4.5). out.perks is filled in above, so the
+     same table freshLife() reads is available here. */
+  run.years = num(src.years, 80 + (PERKS.life.tiers[out.perks.life-1] || 0));
+  run.deviation = Math.max(0, num(src.deviation, 0));
+  run.gatherCd  = Math.max(0, num(src.gatherCd, 0));
+  run.gardenT   = Math.max(0, num(src.gardenT, 0));
+  run.herbs     = Math.max(0, num(src.herbs, 0));
+  run.qi        = Math.max(0, num(src.qi, 0));
+
+  run.furnace = !!src.furnace;
+  run.garden  = !!src.garden;
+
+  const b = src.brew;
+  if(b && typeof b==="object" && b.key
+     && Object.prototype.hasOwnProperty.call(RECIPES, b.key)
+     && typeof b.t==="number" && isFinite(b.t) && b.t>=0){
+    run.brew = { key:b.key, t:b.t };
+  } else {
+    run.brew = null;
+  }
+
+  run.closed = (typeof src.closed==="string"
+                && Object.prototype.hasOwnProperty.call(ENDINGS, src.closed))
+             ? src.closed : null;
+  run.closedLife = intNum(src.closedLife, 0);
+
+  run.log = (Array.isArray(src.log) ? src.log : [])
+    .filter(e => e && typeof e==="object")
+    .map(e => ({ t:String(e.t==null ? "" : e.t),
+                 c:(e.c==="hi" || e.c==="bad") ? e.c : "" }))
+    .slice(-LOG_MAX);
+
+  S = out;
+}
+
+/* ---------------------------- formatting --------------------------- */
+const ABBR =[{v:1e15,s:"Qa"},{v:1e12,s:"T"},{v:1e9,s:"B"},{v:1e6,s:"M"},{v:1e3,s:"K"}];
+function fmt(n){
+  if(!isFinite(n)) return "inf";
+  if(n<1000) return (n<10 ? (Math.round(n*10)/10).toString() : Math.floor(n).toString());
+  for(const u of ABBR){ if(n>=u.v){ const x=n/u.v; return (x<10?x.toFixed(2):x.toFixed(1))+u.s; } }
+  return Math.floor(n).toString();
+}
+const fmtY = y => (!isFinite(y) ? "inf"
+                 : (y<1000 ? (y<10 ? y.toFixed(1) : Math.floor(y).toString())
+                           : fmt(y)));
+/* Herbs accrue fractionally once Guiming is lit. Flooring the display
+   meant the number on the panel was not the number in the ledger (0.4.1). */
+const fmtHerb = h => (!isFinite(h) ? "inf"
+                    : (h<1000 ? String(Math.round(h*10)/10) : fmt(h)));
+
+/* ------------------------------ derived ---------------------------- */
+function R(){ return REALMS[S.run.realm]; }
+function sealKind(){ const s=R().seals; return s ? (s[S.run.layer]||null) : null; }
+function sealDef(){ const k=sealKind(); return k ? SEALS[k] : null; }
+function isBott(){ return !!sealDef(); }
+function isThreshold(){ const k=sealKind(); return k==="tribulation" || k==="summit"; }
+function sealLabel(){
+  const k=sealKind();
+  if(k==="turbid") return "turbid gate";
+  if(k==="demon") return "heart demon";
+  if(k==="tribulation") return "foundation gate";
+  if(k==="summit") return "golden summit";
+  return k ? "bottleneck" : "";
+}
+
+function nodeCount(){ let n=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]) n++; return n; }
+function palaceCount(){ let n=0; for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i]) n++; return n; }
+
+function sealRequireMet(d){
+  d = d || sealDef();
+  if(!d || !d.require) return true;
+  if(d.require.nodes && nodeCount() < d.require.nodes) return false;
+  return true;
+}
+function sealRequireText(d){
+  d = d || sealDef();
+  if(!d || !d.require) return "";
+  if(d.require.nodes && nodeCount() < d.require.nodes){
+    return "SEALED - the Conception Vessel is not whole ("+nodeCount()+"/"+d.require.nodes+")";
+  }
+  return "";
+}
+
+function power(){ return (S.run.layer-1) + 9*S.run.realm; }
+function realmMult(){ return 1 + S.run.realm; }
+
+function nodeValue(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]) s+=NODES[i].value; return s; }
+function nodeFocus(){ let s=0; for(let i=0;i<NODES.length;i++) if(S.run.nodes[i]&&NODES[i].focus) s+=NODES[i].focus; return s; }
+function palaceFocus(){ let s=0; for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i]&&PALACES[i].focus) s+=PALACES[i].focus; return s; }
+function focusPoints(){ return nodeFocus() + palaceFocus(); }
+function focusMult(){ return 1 + FOCUS_PER_POINT*focusPoints(); }
+
+function bonus(){
+  if(S.run.nodes.every(Boolean)) return 0.50;
+  for(let i=0;i<6;i++) if(!S.run.nodes[i]) return 0;
+  return 0.25;
+}
+function handMult(){ const t=S.perks.hand; return t? 1+PERKS.hand.tiers[t-1]/100 : 1; }
+function deviationActive(){ return S.run.deviation>0; }
+
+function flowPenalty(){ return 1 - S.run.impurity/IMPURITY_FLOW; }
+
+function drawMult(){
+  return (1+bonus()) * palaceMult() * handMult() * flowPenalty() * (deviationActive()?0.5:1);
+}
+function drawRate(){ return (DRAW_BASE + DRAW_POINT*power()) * drawMult(); }
+function moteValue(){ return (VALUE_BASE + VALUE_POINT*power()) * realmMult() * focusMult() + nodeValue(); }
+function boundRate(){ return drawRate() * BOUND_SHARE * moteValue(); }
+function looseRate(){ return Math.max(LOOSE_MIN, drawRate()*(1-BOUND_SHARE)); }
+
+function palaceLines(){
+  const L=[];
+  for(let r=0;r<3;r++) L.push([r*3, r*3+1, r*3+2]);
+  for(let c=0;c<3;c++) L.push([c, c+3, c+6]);
+  return L;
+}
+function palaceLineCount(){
+  let n=0;
+  for(const line of palaceLines()) if(line.every(i=>S.run.palaces[i])) n++;
+  return n;
+}
+function inLitLine(i){
+  return palaceLines().some(line=> line.indexOf(i)!==-1 && line.every(j=>S.run.palaces[j]));
+}
+function palaceMult(){
+  let m=1;
+  for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].mult) m*=PALACES[i].mult;
+  m *= 1 + PALACE_LINE_BONUS*palaceLineCount();
+  if(S.run.palaces.every(Boolean)) m *= PALACE_ALL_FLOW;
+  return m;
+}
+function palaceOdds(){
+  let p=0;
+  for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].odds) p+=PALACES[i].odds;
+  if(S.run.palaces.every(Boolean)) p+=PALACE_ALL_ODDS;
+  return p;
+}
+function yearsPerLayerMult(){
+  let m=1;
+  for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].years) m*=PALACES[i].years;
+  return m;
+}
+function brewSpeedMult(){
+  let m=1;
+  for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].brew) m*=PALACES[i].brew;
+  return m;
+}
+function recipeDur(key){ return RECIPES[key].dur * brewSpeedMult(); }
+
+function layerCost(){
+  const r = R();
+  const base = r.cost*Math.pow(r.growth, S.run.layer-1);
+  return (r.condense && S.opts.condense==="rushed") ? base*RUSH_DISCOUNT : base;
+}
+
+function impurityPenalty(){
+  return Math.min(35, Math.floor(S.run.impurity/3));
+}
+
+function odds(){
+  const d = sealDef();
+  if(!d) return 1;
+  return Math.max(0.25, Math.min(0.98,
+    d.odds - impurityPenalty()/100 + PERKS.hand.oddsPerTier*S.perks.hand + palaceOdds()));
+}
+
+/* Impurity closes a SEALED layer and nothing else. spendAndAdvance() has no
+   impurity gate, so an open layer advances at 95 impurity - and neither this
+   function, the ledger panel nor #impurityHint may claim otherwise (R7).
+   Every caller except impurityHint() already sits behind a `sealDef()` test,
+   so scoping it here fixes the panel and cannot change a gate's answer. */
+function impurityBlock(){
+  const d = sealDef();
+  if(!d) return null;
+  const n = Math.round(S.run.impurity);
+  if(n > IMPURITY_BLOCK)
+    return "The body is too fouled to open a wall ("+n+"/"+IMPURITY_BLOCK+")";
+  if(d.maxImpurity!==undefined && n > d.maxImpurity)
+    return "This gate admits only a body at or below "+d.maxImpurity+" ("+n+")";
+  return null;
+}
+function sealBlocked(){ return !!impurityBlock(); }
+
+/* The one answer to "why is this gate shut". The sealed-layer dialog, the
+   CTA's disabled state and attempt()'s guards all read this, so they can
+   no longer disagree with each other (0.4.1). */
+function sealGateWhy(){
+  const d = sealDef();
+  if(!d) return null;
+  const req = sealRequireText(d);
+  if(req) return req;
+  const block = impurityBlock();
+  if(block) return block;
+  if(S.run.qi < layerCost()) return "You need "+fmt(layerCost())+" qi.";
+  if(S.run.pills[d.pill]<1) return "You need a "+pillNameFor(d.pill)+".";
+  return null;
+}
+/* The same answer, shortened for the main button's tooltip (R7). */
+function gateReason(){
+  const d = sealDef();
+  if(!d) return "";
+  return sealRequireText(d) || impurityBlock()
+      || (S.run.pills[d.pill]<1 ? "needs a "+pillNameFor(d.pill) : "")
+      || "";
+}
+
+function impurityWords(){
+  if(S.run.impurity>=IMPURITY_BLOCK)
+    return "BLOCKED - no wall opens above "+IMPURITY_BLOCK;
+  return "odds -"+impurityPenalty()+" · draw x"+flowPenalty().toFixed(2);
+}
+function impurityHint(){
+  let s = impurityWords();
+  if(S.run.nodes.every(Boolean)) s += " · vessel complete, gains halved";
+  const why = impurityBlock();
+  if(why) s += " · "+why;
+  return s;
+}
+
+/* ---------------------------- the ledger ----------------------------
+   R2. One owner for herbs, qi and years, and one for pills. canPay() is
+   the only thing that decides whether a cost may be met, pay() is the
+   only thing that deducts it, and both are used at the point of spending
+   so a multi-resource cost is spent atomically or not at all.          */
+function canPay(cost){
+  if(cost.herbs!==undefined  && !(S.run.herbs  >= cost.herbs))  return false;
+  if(cost.qi!==undefined     && !(S.run.qi     >= cost.qi))     return false;
+  if(cost.years!==undefined  && !(S.run.years  >= cost.years))  return false;
+  return true;
+}
+function pay(cost){
+  if(!canPay(cost)) return false;
+  if(cost.herbs) S.run.herbs -= cost.herbs;
+  if(cost.qi)    S.run.qi    -= cost.qi;
+  if(cost.years) S.run.years -= cost.years;
+  return true;
+}
+function spendPill(kind){
+  if(!Object.prototype.hasOwnProperty.call(S.run.pills, kind)) return false;
+  if(S.run.pills[kind] < 1) return false;
+  S.run.pills[kind]--;
+  return true;
+}
+
+/* ------------------------- the qi field ---------------------------- */
+const fieldSize   = { w:0, h:0 };
+const fieldCenter = { x:0, y:0 };
+let   absorbCd    = 0;
+let   looseAcc    = 0;
+const MOTE_DOWN   = (window.PointerEvent ? "pointerdown" : "click");
+
+function fieldReady(){ return fieldSize.w>=80 && fieldSize.h>=80; }
+
+function measureField(){
+  const f=$("field"), fw=$("figureWrap");
+  if(!f || !fw) return;
+  fieldSize.w = f.clientWidth;
+  fieldSize.h = f.clientHeight;
+  fieldCenter.x = fw.offsetLeft + fw.offsetWidth/2;
+  fieldCenter.y = fw.offsetTop  + fw.offsetHeight/2;
+}
+
+function buildField(){
+  const box=$("field"); box.innerHTML=""; ui.motes=[];
+  for(let i=0;i<POOL_MAX;i++){
+    const el=document.createElement("div");
+    el.className="mote m-loose";
+    el.style.display="none";
+    const vEl=document.createElement("span");
+    el.appendChild(vEl);
+    const m={ el:el, vEl:vEl, on:false, dying:false, gen:0,
+              kind:"loose", mult:1, age:0, bx:0, by:0,
+              phase:0, amp:0, freq:0, _x:null, _y:null };
+    el.addEventListener(MOTE_DOWN, function(e){ e.preventDefault(); absorbMote(m); });
+    box.appendChild(el);
+    ui.motes.push(m);
+  }
+}
+
+function aliveCount(){ let n=0; for(let i=0;i<ui.motes.length;i++){ const m=ui.motes[i]; if(m.on && !m.dying) n++; } return n; }
+function moteWorth(m){ return moteValue()*MOTES[m.kind].mult*m.mult; }
+
+function pickKind(){
+  const r=Math.random();
+  if(r < MOTE_WEIGHT_DENSE) return "dense";
+  if(r < MOTE_WEIGHT_DENSE + MOTE_WEIGHT_FOUL) return "foul";
+  return "loose";
+}
+
+function moteSpot(){
+  const w=fieldSize.w, h=fieldSize.h;
+  if(w<80 || h<80) return null;
+  const cx=fieldCenter.x, cy=fieldCenter.y;
+  const rx=Math.max(30, w/2-26), ry=Math.max(30, h/2-26);
+  for(let i=0;i<10;i++){
+    const a=Math.random()*Math.PI*2;
+    const rr=0.40+Math.random()*0.60;
+    let x=cx+Math.cos(a)*rx*rr;
+    let y=cy+Math.sin(a)*ry*rr;
+    const dx=(x-cx)/112, dy=(y-cy)/120;
+    if(dx*dx+dy*dy < 1 && i<9) continue;
+    x=Math.max(24, Math.min(w-24, x));
+    y=Math.max(24, Math.min(h-24, y));
+    return { x:x, y:y };
+  }
+  return { x:Math.max(24,w/2), y:24 };
+}
+
+function newMote(it){
+  const spot=moteSpot();
+  if(!spot) return;
+  it.on=true; it.dying=false; it.mult=1; it.age=0;
+  it.kind=pickKind();
+  it.bx=spot.x; it.by=spot.y;
+  it.phase=Math.random()*6.2832;
+  it.amp=3+Math.random()*5;
+  it.freq=0.55+Math.random()*0.85;
+  it._x=null; it._y=null;
+  it.el.className="mote "+MOTES[it.kind].cls;
+  it.el.style.display="";
+  writeMote(it);
+}
+
+function spawnOrCondense(){
+  for(let i=0;i<ui.motes.length;i++){
+    const it=ui.motes[i];
+    if(!it.on){ newMote(it); return; }
+  }
+  let target=null;
+  for(let i=0;i<ui.motes.length;i++){
+    const it=ui.motes[i];
+    if(!it.on || it.dying) continue;
+    if(it.mult >= CONDENSE_MAX) continue;
+    if(!target || moteWorth(it) < moteWorth(target)) target=it;
+  }
+  if(target){ target.mult++; writeMote(target); return; }
+  /* The pool is full and every mote is already condensed: the spawn simply
+     does not happen. #fieldMeta reports "full", so this is not silent
+     (R7), and it is not a mote the player let slip - so since 0.4.1 it is
+     not counted in motesLost, which the Dao Record quotes back at her. */
+}
+
+function retireMote(m){
+  m.on=false; m.dying=false; m.gen++;
+  setCls(m.el,"gone",false);
+  m.el.style.display="none";
+}
+function scheduleRetire(m){
+  const gen=m.gen;
+  setTimeout(function(){ if(m.gen===gen) retireMote(m); }, 220);
+}
+function expireMote(m){
+  m.dying=true;
+  setCls(m.el,"gone",true);
+  if(m.kind!=="foul") S.run.motesLost++;
+  scheduleRetire(m);
+}
+
+function moteDrift(m){
+  const a=m.age;
+  return [ m.bx + Math.sin(a*m.freq + m.phase)*m.amp,
+           m.by + Math.cos(a*m.freq*0.77 + m.phase)*m.amp*0.7 ];
+}
+function writeMote(m){
+  const p=moteDrift(m);
+  const x=Math.round(p[0]), y=Math.round(p[1]);
+  if(m._x!==x || m._y!==y){
+    m._x=x; m._y=y;
+    m.el.style.transform="translate3d("+x+"px,"+y+"px,0)";
+  }
+  setText(m.vEl, fmt(moteWorth(m)*chainMult()));
+}
+
+function tickField(dt){
+  if(!fieldReady()) return;
+  looseAcc += looseRate()*dt;
+  let guard=0;
+  while(looseAcc>=1 && guard++<80){ looseAcc-=1; spawnOrCondense(); }
+  if(looseAcc>4) looseAcc=4;
+
+  for(let i=0;i<ui.motes.length;i++){
+    const m=ui.motes[i];
+    if(!m.on || m.dying) continue;
+    m.age += dt;
+    if(m.age >= MOTE_LIFE){ expireMote(m); continue; }
+    if(m.age > MOTE_LIFE*0.68) setCls(m.el,"wilt",true);
+    writeMote(m);
+  }
+}
+
+function clearField(){
+  for(let i=0;i<ui.motes.length;i++){
+    const m=ui.motes[i];
+    if(m.on) retireMote(m); else m.dying=false;
+  }
+  looseAcc=0; ui.chain.n=0; ui.chain.t=0;
+}
+
+function chainMult(){ return 1 + CHAIN_STEP*Math.min(ui.chain.n, CHAIN_MAX); }
+function bumpChain(){ ui.chain.n=Math.min(CHAIN_MAX, ui.chain.n+1); ui.chain.t=0; }
+function tickChain(dt){
+  if(ui.chain.n===0) return;
+  ui.chain.t += dt;
+  if(ui.chain.t >= CHAIN_WINDOW){ ui.chain.n=0; ui.chain.t=0; }
+}
+
+/* R2: the one place a mote is spent into qi, and since 0.3.1 the one input
+   to it as well. ABSORB_CD is the single throttle for the hand. The
+   ambient burst below is pure scenery: it reads the mote's painted
+   position and writes to the particle canvas, never to game state. */
+function absorbMote(m){
+  if(ui.screen!=="play") return;
+  if(!m || !m.on || m.dying) return;
+  if(absorbCd>0) return;
+  absorbCd=ABSORB_CD;
+  const k=MOTES[m.kind];
+  S.run.qi   += moteWorth(m)*chainMult();
+  S.run.motesTaken++;
+  bumpChain();
+  if(k.impurity) changeImpurity(k.impurity);
+  fx.blip(m.kind==="dense"?820:(m.kind==="foul"?280:620), 0.05, "sine", 0.05);
+  const rc=m.el.getBoundingClientRect();
+  ambBurst(rc.left+rc.width/2, rc.top+rc.height/2, moteBurstColor(m.kind), 12);
+  setCls(m.el,"gone",true);
+  m.dying=true;
+  scheduleRetire(m);
+}
+function moteBurstColor(kind){
+  if(kind==="dense") return "#c8a04a";
+  if(kind==="foul")  return "#a03328";
+  return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#5f8f74";
+}
+
+/* ------------------------------ actions ---------------------------- */
+function buyNode(i){
+  if(ui.screen!=="play" || S.run.nodes[i]) return;
+  if(!pay({ qi:NODES[i].cost })){ toast("Not enough qi for "+NODES[i].name+"."); return; }
+  S.run.nodes[i] = true;
+  log(NODES[i].name+" clears. The channel opens.", "hi");
+  fx.blip(660,0.09,"triangle",0.07);
+  if(S.run.nodes.every(Boolean)){
+    log("The Conception Vessel is whole. Qi no longer leaks.", "hi");
+    ceremony();
+  } else if(firstSixNow()){
+    log("Six points cleared - the lower channel holds. +25% draw.", "hi");
+  }
+  save();
+}
+function buyPalace(i){
+  if(ui.screen!=="play" || S.run.realm!==3 || S.run.palaces[i]) return;
+  const p = PALACES[i];
+  if(!pay({ qi:p.cost })){ toast("Not enough qi for "+p.name+"."); return; }
+  S.run.palaces[i] = true;
+  log(PALACES[i].name+" lights. The Core turns once around it.", "hi");
+  fx.blip(720,0.09,"triangle",0.07);
+  const lines = palaceLineCount();
+  if(lines>0){
+    log(lines+" palace line"+(lines===1?"":"s")+" complete. +"+
+        Math.round(PALACE_LINE_BONUS*100*lines)+"% draw.", "hi");
+  }
+  if(S.run.palaces.every(Boolean)){
+    log("All nine palaces lit. The Golden Core is whole.", "hi");
+    ceremony();
+  }
+  save();
+}
+function firstSixNow(){ let ok=true; for(let i=0;i<6;i++) if(!S.run.nodes[i]) ok=false; return ok; }
+
+function herbYieldMult(){
+  let m=1;
+  for(let i=0;i<PALACES.length;i++) if(S.run.palaces[i] && PALACES[i].yield) m*=PALACES[i].yield;
+  return m;
+}
+function addHerbs(n){ S.run.herbs += n * herbYieldMult(); }
+
+function gather(){
+  if(ui.screen!=="play") return;
+  if(S.run.gatherCd>0){ toast("The slope is still picked clean."); return; }
+  addHerbs(1); S.run.gatherCd = GATHER_CD;
+  fx.blip(440,0.06,"sine",0.05);
+}
+
+/* --------------------------- impurity ledger ----------------------- */
+function changeImpurity(delta){
+  if(delta===0) return 0;
+  let d = delta;
+  if(d>0 && S.run.nodes.every(Boolean)) d *= 0.5;
+  const before = S.run.impurity;
+  S.run.impurity = clampImpurity(before+d);
+  const now = S.run.impurity;
+  if(before===0 && now>0){
+    log("Residue settles in the body. Nothing washes it out on its own.", "bad");
+    toast("Pills and red motes leave residue. Only the Pill of Clarity lifts it.");
+  }
+  if(before<IMPURITY_WARN && now>=IMPURITY_WARN){
+    log("The body fouls. Odds fall, and the draw with them.", "bad");
+    toast("Impurity rising - "+Math.round(now)+" / "+IMPURITY_MAX+".");
+  }
+  if(before<IMPURITY_BLOCK && now>=IMPURITY_BLOCK){
+    log("Too fouled to open a wall. Refine a Pill of Clarity.", "bad");
+    /* "no breakthrough" was false on an open layer, where the wall does
+       open. Sealed layers are the thing impurity closes (R7, 0.4.5). */
+    toast("Impurity over "+IMPURITY_BLOCK+" - no sealed layer will open.");
+  }
+  if(before<IMPURITY_MAX && now>=IMPURITY_MAX){
+    log("The body will take no more. Refine a Pill of Clarity.", "bad");
+    toast("Impurity at maximum.");
+  }
+  return now-before;
+}
+
+function setCondense(mode){
+  if(mode!=="careful" && mode!=="rushed") return;
+  if(R().condense===false){ toast("There is no shortcut in this realm."); return; }
+  if(mode===S.opts.condense) return;
+  S.opts.condense = mode;
+  log(mode==="rushed" ? "You take the short way. The layers will come fast and dirty."
+                      : "You take the long way. Nothing enters the water but breath.", "hi");
+  fx.blip(mode==="rushed"?360:560,0.08,"sine",0.05);
+  save();
+}
+
+function canBrew(key){
+  const r = RECIPES[key];
+  if(S.run.brew) return "The furnace is already burning.";
+  if(r.realm!==undefined && S.run.realm<r.realm) return r.lockMsg;
+  if(S.run.herbs < r.herbs) return "Not enough herbs ("+fmtHerb(S.run.herbs)+"/"+r.herbs+").";
+  if(S.run.qi < r.qi) return "Not enough qi ("+fmt(S.run.qi)+"/"+fmt(r.qi)+").";
+  return null;
+}
+function brew(key){
+  const why = canBrew(key);
+  if(why){ toast(why); return; }
+  const r = RECIPES[key];
+  /* One spend, both resources, or neither (R2). */
+  if(!pay({ herbs:r.herbs, qi:r.qi })){ toast(canBrew(key) || "The furnace would not take it."); return; }
+  S.run.brew = { key, t:0 };
+  log("Herbs drop into the furnace.");
+  fx.blip(300,0.1,"sine",0.05);
+  save();
+}
+function finishBrew(){
+  if(!S.run.brew) return;
+  const key = S.run.brew.key, r = RECIPES[key];
+  S.run.brew = null;
+  if(r.give==="qi"){ S.run.pills.qi++; log("Qi-Gathering Pill refined. It hums in the palm.", "hi"); }
+  if(r.give==="found"){ S.run.pills.found++; log("A Foundation Pill. Heavy as a stone, warm as blood.", "hi"); }
+  if(r.give==="core"){ S.run.pills.core++; log("A Nine-Turn Elixir. The Core warms in answer.", "hi"); }
+  if(r.give==="years"){ grantYears(r.grant); log("Years bought and swallowed: +"+r.grant+".", "hi"); }
+  if(r.give==="clarity"){
+    const cleared = Math.abs(changeImpurity(-r.purge));
+    log("Cold water down the throat. The murk lifts by "+Math.round(cleared)+".", "hi");
+  }
+  if(r.impurity) changeImpurity(r.impurity);
+  S.run.pillsTaken++;
+  fx.blip(880,0.12,"sine",0.06);
+  ceremony(0.4);
+  save();
+}
+
+function advance(){
+  if(ui.screen!=="play") return;
+  if(!canPay({ qi:layerCost() })) return;
+  if(isBott()){ openBreakthrough(); return; }
+  spendAndAdvance();
+}
+/* Can this life cross into realm n? A pure question: it reads the build's
+   realm table and writes nothing, so a caller may ask BEFORE it spends (R2).
+   0.4.5: every crossing call site asks this first, so a refusal costs the
+   player nothing and no screen is left behind a closed dialog. */
+function canEnterRealm(n){ return (n>=0 && n<REALMS.length); }
+function enterRealm(n){
+  if(!canEnterRealm(n)){
+    toast("There is no realm past the Golden Core in this build.");
+    return false;
+  }
+  S.run.realm = n;
+  S.run.layer = 1;
+  return true;
+}
+function spendAndAdvance(){
+  const cost = layerCost();
+  /* Named `realm`, not `r`: `r` is S.run in render() and across half the
+    file, and a run has no layers field. Shadowing it here is exactly how
+    the layer readout came to read r.layers. */
+  const realm = R();
+  const crossedRealm = (S.run.layer >= realm.layers);
+  /* The destination is known before anything moves. A crossing with no far
+     side refuses out loud and spends nothing - the qi, the years and the
+     rushed tally all stay in the player's hands (R2/R7, 0.4.5). */
+  if(crossedRealm && !canEnterRealm(S.run.realm+1)){
+    toast("There is no realm past the Golden Core in this build.");
+    return;
+  }
+  if(!pay({ qi:cost })) return;
+  const wasSecondRealm = (S.run.realm===1);
+  const granted = realm.years * yearsPerLayerMult();
+
+  grantYears(granted);
+
+  if(wasSecondRealm && !crossedRealm && S.opts.condense==="rushed"){
+    S.run.rushed++;
+    changeImpurity(RUSH_IMPURITY);
+  }
+
+  if(crossedRealm){
+    /* No purge. Impurity is the BODY's, not the realm's. */
+    /* Unreachable now: canEnterRealm() was answered above. enterRealm()
+       keeps its own bounds check as the owner's invariant (R2). */
+    if(!enterRealm(S.run.realm+1)) return;
+    log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
+        "). +"+fmtY(granted)+" years.", "hi");
+    if(S.run.realm===3){
+      log("A Golden Core settles in the cave. Nine palaces can be lit around it.", "hi");
+      log("The Vessel is sealed and whole. It is the well the Core draws from.", "hi");
+    }
+    if(S.run.realm===2){
+      log("The Foundation threshold. One pill, a whole vessel, and then Heaven speaks.", "hi");
+    }
+    ceremony(1);
+  } else {
+    S.run.layer++;
+    log(R().name+" layer "+S.run.layer+". +"+fmtY(granted)+" years.", "hi");
+    fx.blip(700,0.1,"triangle",0.06);
+  }
+  if(S.run.layer>=5 && !S.run.garden && S.run.realm===0){
+    S.run.garden = true;
+    log("An herb garden takes root outside the cave. It will tend itself.", "hi");
+  }
+  if(!S.run.furnace && S.run.layer>=3 && S.run.realm===0){
+    S.run.furnace = true;
+    log("The cold furnace in the cave corner warms. Something can be made here now.", "hi");
+  }
+  save();
+}
+function grantYears(y){ S.run.years += y; }
+
+/* ------------------------- sealed-layer modal ---------------------- */
+function pillNameFor(need){
+  return need==="found" ? "Foundation Pill"
+       : need==="core" ? "Nine-Turn Elixir"
+       : "Qi-Gathering Pill";
+}
+function bargainCost(){
+  const d = sealDef();
+  return (d && d.bargain) ? d.bargainBase + d.bargainPerRush*S.run.rushed : 0;
+}
+/* The bargain takes years AND opens the layer, so it must be able to meet
+   both before either is spent. Checking only the years used to leave a
+   path where the demon was paid and the wall stayed shut. */
+function bargainReady(){
+  const d = sealDef();
+  if(!d || !d.bargain) return null;
+  const yrs = bargainCost();
+  if(S.run.years < yrs)
+    return "The demon does not accept promises. You have "+fmtY(S.run.years)+" years.";
+  if(S.run.qi < layerCost())
+    return "The years are one thing. The layer also needs "+fmt(layerCost())+" qi.";
+  return null;
+}
+function bargainDemon(){
+  const d = sealDef();
+  if(ui.screen!=="modal" || !d || !d.bargain) return;
+  const why = bargainReady();
+  if(why){ toast(why); return; }
+  const yrs = bargainCost();
+  if(!pay({ years:yrs })){ toast("The demon does not accept promises."); return; }
+  S.run.demonBargained = true;
+  log("You give it "+yrs+" years. It folds into your shadow and walks with you.", "bad");
+  closeModal();
+  spendAndAdvance();
+  save();
+}
+
+function openBreakthrough(){
+  const d = sealDef(); if(!d) return;
+  const realm=R(), kind=sealKind(), cost=layerCost(), need=d.pill;
+  const requireMet = sealRequireMet(d);
+  const requireLine = sealRequireText(d);
+  const have = S.run.pills[need];
+  const pillName = pillNameFor(need);
+  const blockWhy = impurityBlock();
+  const gateWhy = sealGateWhy();
+  const bargainWhy = bargainReady();
+  const yrs = bargainCost();
+  ui.screen = "modal";
+
+  const body =
+    "<p><b>"+realm.name+" layer "+S.run.layer+"</b> will not yield without a key.</p>"+
+    "<ul>"+
+      "<li>Qi: <span class='big-num'>"+fmt(S.run.qi)+"</span> / "+fmt(cost)+" "+
+        (S.run.qi>=cost?'<span class=ok>yes</span>':'<span class=warn>no</span>')+"</li>"+
+      "<li>"+pillName+": "+(have>0? "<span class=ok>yes - have "+have+"</span>" : "<span class=warn>none - brew one</span>")+"</li>"+
+      (d.require && d.require.nodes
+        ? "<li>Conception Vessel: <b>"+nodeCount()+"</b> / "+d.require.nodes+" "+
+          (requireMet?"<span class=ok>whole</span>":"<span class=warn>not whole</span>")+"</li>"
+        : "")+
+      "<li>Impurity: <b>"+Math.round(S.run.impurity)+"</b> / "+IMPURITY_MAX+
+        " <span style='color:var(--ink-faint)'>("+impurityWords()+")</span>"+
+        (blockWhy?" <span class='warn'>blocked</span>":"")+"</li>"+
+      "<li>Odds of success: <b>"+Math.round(odds()*100)+"%</b>"+
+        (impurityPenalty()? " <span class='warn'>("+impurityPenalty()+" lost to impurity)</span>" : "")+
+      "</li>"+
+    "</ul>"+
+    "<p class='quote'>"+d.line+"</p>"+
+    (requireLine
+      ? "<p class='warn'>The twelve channels are the key that comes before the key. "+
+        "Clear "+(d.require.nodes-nodeCount())+" more point"+
+        (d.require.nodes-nodeCount()===1?"":"s")+" of the Conception Vessel.</p>"
+      : "")+
+    (blockWhy
+      ? "<p class='warn'>"+blockWhy+". Only the Pill of Clarity lifts residue "+
+        "from the body, and it is the one pill that leaves the body clean.</p>"
+      : "")+
+    (d.bargain
+      ? "<p>Or <b>give it years</b>: <b>"+yrs+"</b>. Certain passage. No pill, no roll."+
+        (S.run.rushed? " It has been counting: "+S.run.rushed+" rushed condensation"+(S.run.rushed===1?"":"s")+".": "")+
+        "</p>"+
+        (bargainWhy
+          ? "<p class='warn'>"+bargainWhy+"</p>"
+          : "")+
+        "<p class='quote'>What it takes, it will carry to the tribulation with you.</p>"
+      : "")+
+    "<p class='warn'>On failure: the pill is consumed, the qi scatters, and your flow halts for "+DEV_SECS+"s."+
+      " The murk in the body thickens. Nothing already gained is lost.</p>"+
+    (kind==="tribulation"
+      ? "<p class='warn'>Surviving the thunder does not end this life. It opens the Fourth Realm.</p>"
+      : "")+
+    (d.turnBack
+      ? "<p class='warn'>Turning back is a real choice, and a final one: this life ends here as <b>Refusal</b>.</p>"
+      : "");
+
+  const actions = [];
+  if(d.bargain){
+    actions.push({ label:"Give it "+yrs+" years", cls:"ghost", disabled:!!bargainWhy,
+      tip: bargainWhy || "Certain passage for "+yrs+" years.",
+      fn:bargainDemon });
+  }
+  actions.push({ label:d.cta, cls:"accent",
+    disabled:!!gateWhy,
+    tip: gateWhy || "One pill, one roll, at "+Math.round(odds()*100)+"%.",
+    fn:()=>{ closeModal(); attempt(true); } });
+  actions.push({ label:"Not yet", cls:"ghost", fn:closeModal });
+  if(d.turnBack){
+    actions.push({ label:"Turn back - end this life here", cls:"ghost",
+      fn:()=>{ log("You set the key down on the ledge, and sit.", "hi");
+               closeModal(); endRun("refusal"); } });
+  }
+  const titles = { demon:["Heart Demon","The Second Wall"],
+                   turbid:["Breakthrough","The Turbid Gate"],
+                   tribulation:["Breakthrough","The Foundation Gate"],
+                   summit:["Breakthrough","The Golden Summit"],
+                   plain:["Breakthrough","The Sealed Gate"] };
+  const t = titles[kind] || ["Breakthrough","The Sealed Gate"];
+  modal(t[0], t[1], body, actions);
+}
+function attempt(fromModal){
+  const d = sealDef(); if(!d) return;
+  const why = sealGateWhy();
+  if(why){ toast(why); return; }
+  const kind = sealKind();
+  /* The Foundation gate is the only crossing out of the Third Realm, and it
+     was the one place a pill and a stack of qi were spent before anyone
+     asked whether the far side exists. Ask first, spend second (R2/R7). */
+  if(kind==="tribulation" && !canEnterRealm(S.run.realm+1)){
+    toast("There is no realm past the Golden Core in this build.");
+    return;
+  }
+  const cost = layerCost();
+  if(!spendPill(d.pill)){ toast("The key is gone."); return; }
+
+  if(Math.random() < odds()){
+    if(kind==="tribulation"){
+      /* finishTrib() counts this gate, so it is not counted here. */
+      if(!pay({ qi:cost })){ toast("The gate would not open."); return; }
+      startTribulation(); return;
+    }
+    if(kind==="summit"){
+      S.run.breakthroughs++;
+      endRun(S.run.defied ? "defiance" : "ascension"); return;
+    }
+    S.run.breakthroughs++;
+    spendAndAdvance();
+    return;
+  }
+
+  pay({ qi:cost });
+  S.run.deviation = DEV_SECS;
+  S.run.deviances++;
+  changeImpurity(FAIL_IMPURITY);
+  log("Qi deviation. The channel burns; the breath stutters.", "bad");
+  fx.thud();
+  toast("Qi Deviation - bound draw halved for "+DEV_SECS+"s.");
+  if(fromModal) save();
+}
+
+/* --------------------------- tribulation --------------------------- */
+function resetTrib(){ ui.trib = null; ui.tribRun = null; }
+
+function startTribulation(){
+  resetTrib();
+  ui.screen = "trib-prep";
+  renderTribPrep();
+}
+function tribState(){ return { extra:0 }; }
+function shieldPool(extra){
+  return TRIB_SHIELD_BASE + (extra||0) +
+         (S.run.demonBargained ? SEALS.demon.bargainShield : 0);
+}
+function weaveShield(t){
+  if(!t || ui.screen!=="trib-prep") return;
+  if(!pay({ herbs:TRIB_WEAVE_COST })){
+    toast("One point of shield costs "+TRIB_WEAVE_COST+" herbs; you have "+fmtHerb(S.run.herbs)+".");
+    return;
+  }
+  t.extra++;
+  fx.blip(500,0.07,"sine",0.05);
+  renderTribPrep();
+  save();
+}
+function renderTribPrep(){
+  const t = ui.trib || tribState();
+  ui.trib = t;
+  const total = TRIB_BOLTS*TRIB_BOLT_DAMAGE;
+  const defyTotal = TRIB_DEFY_BOLTS*TRIB_BOLT_DAMAGE;
+  const shield = shieldPool(t.extra);
+  const companion = S.run.demonBargained;
+  modal("Heavenly Tribulation", "Nine Thunders",
+    "<p>The sky over the cave turns the colour of an old bruise. Three bolts. Then, if you defy it, three more.</p>"+
+    (companion ? "<p class='ok'>The thing you bought with years stands at your shoulder. It will take a bolt for you.</p>" : "")+
+    "<ul>"+
+      "<li>Your shield pool: <b>"+shield+"</b> ("+TRIB_SHIELD_BASE+" base"+
+        (companion?", +"+SEALS.demon.bargainShield+" for what you bargained":"")+
+        (t.extra?", +"+t.extra+" woven from herbs":"")+")</li>"+
+      "<li>Incoming: <b>"+total+"</b> (or <b>"+defyTotal+"</b> if you defy)</li>"+
+      "<li class='"+(shield>=total?"ok":"warn")+"'>"+(shield>=total?"You will stand.":"You will not stand.")+"</li>"+
+    "</ul>"+
+    "<p>Weave <b>+1 shield</b> for "+TRIB_WEAVE_COST+" herbs. You have <b>"+fmtHerb(S.run.herbs)+"</b>.</p>"+
+    "<p class='quote'>Defiance doubles the thunder, and doubles what they will say about you.</p>"+
+    "<p class='ok'>And on the far side of the thunder: a Golden Core.</p>",
+    [
+      { label:"Weave shield ("+TRIB_WEAVE_COST+" herbs)", cls:"ghost", disabled:!canPay({herbs:TRIB_WEAVE_COST}),
+        tip: canPay({herbs:TRIB_WEAVE_COST}) ? "One more point of shield." : "One point of shield costs "+TRIB_WEAVE_COST+" herbs.",
+        fn:()=>weaveShield(t) },
+      { label:"Endure the three", cls:"accent",
+        tip: shield>=total ? "Three bolts, and "+(shield-total)+" to spare." : "Three bolts against "+shield+" shield.",
+        fn:()=>runTrib(false) },
+      { label:"DEFY HEAVEN ("+TRIB_DEFY_BOLTS+" bolts)", cls:"",
+        tip: shield<defyTotal ? "Six bolts, and you hold "+shield+". This will not hold."
+                              : "Six bolts, and "+(shield-defyTotal)+" to spare.",
+        fn:()=>runTrib(true) }
+    ], true);
+}
+function runTrib(defy){
+  closeModal(true);
+  ui.screen="trib-run";
+  const t = { bolts: defy?TRIB_DEFY_BOLTS:TRIB_BOLTS,
+              shield: shieldPool(ui.trib?ui.trib.extra:0),
+              fired:0, timer:0, defy };
+  ui.tribRun = t;
+  log(defy?"You stand in the open and look up.":"You kneel, and wait for the first bolt.", "hi");
+  /* Locked (R4): this screen has no user exit, and until 0.4.1 it survived
+     Escape only because it happened to have no action buttons. */
+  modal(defy?"Defiance":"The Tribulation", "Judgement",
+    "<p>Lightning gathers. Each bolt takes one point from your shield pool.</p>"+
+    "<p>Bolts: <b id='tbFired'>0</b> / "+t.bolts+" &nbsp;·&nbsp; Shield: <b id='tbShield'>"+t.shield+"</b></p>"+
+    (S.run.demonBargained? "<p class='quote'>Your companion does not flinch. That is somehow worse.</p>" : "")+
+    "<p class='quote'>It is not a test of reflexes. It is a test of preparation.</p>",
+    [], true);
+}
+function tickTrib(dt){
+  const t = ui.tribRun; if(!t) return;
+  t.timer += dt;
+  if(t.timer < TRIB_BOLT_PERIOD) return;
+  t.timer = 0; t.fired++;
+  t.shield -= TRIB_BOLT_DAMAGE;
+  fx.flash(); fx.thud();
+  setText($("tbFired"), String(t.fired));
+  setText($("tbShield"), String(Math.max(0,t.shield)));
+  /* Resolved on the frame the last bolt lands. The 0.4.0 build deferred
+     the outcome by 700ms, which left a window where the qi, the pill and
+     the shield were spent and the result was still pending. */
+  if(t.fired >= t.bolts){ finishTrib(t); return; }
+  if(t.shield <= 0){ failTrib(t); return; }
+}
+function finishTrib(t){
+  /* Checked before the judgement dialog closes and before a single year is
+     granted. Closing the dialog and then failing to enter the realm left the
+     sim on "trib-run" with ui.tribRun null: no tick, no buttons, no way out
+     but a reload (R3/R4, 0.4.5). The player is handed back a screen they can
+     act from, and told what happened. */
+  if(!canEnterRealm(S.run.realm+1)){
+    closeModal(true);
+    resetTrib();
+    ui.screen = "play";
+    log("The thunder spent itself against a door this build does not have.", "bad");
+    toast("There is no realm past the Golden Core in this build.");
+    save();
+    return;
+  }
+  closeModal(true);
+  resetTrib();
+  if(t.defy) S.run.defied = true;
+  const r = R();
+  S.run.breakthroughs++;
+  const granted = r.years * yearsPerLayerMult();
+  grantYears(granted);
+  if(!enterRealm(S.run.realm+1)) return;
+  log("REALM BREAKTHROUGH - "+REALMS[S.run.realm].name+" ("+REALMS[S.run.realm].stage+
+      "). +"+fmtY(granted)+" years.", "hi");
+  log("A Golden Core settles in the cave. Nine palaces can be lit around it.", "hi");
+  log("The Vessel is sealed and whole. It is the well the Core draws from.", "hi");
+  ceremony(1);
+  ui.screen="play";
+  save();
+}
+function failTrib(t){
+  closeModal(true);
+  resetTrib();
+  const toll = Math.min(TRIB_FAIL_YEARS, Math.max(0, S.run.years-1));
+  pay({ years:toll });
+  log(toll>0 ? "The shield shatters. You wake in rubble, "+toll+" years poorer."
+             : "The shield shatters. You wake in rubble with nothing left to pay.", "bad");
+  toast("Tribulation failed - you may try again."+(toll>0? " -"+toll+" years." : ""));
+  ui.screen="play";
+  save();
+}
+
+/* ------------------------------ endings ---------------------------- */
+const ENDINGS = {
+  death:     { title:"Death",     sub:"The Years End", karma:10, badge:null,
+    line:"Old age takes her in a cave above the river, one breath short of the door she spent a life building." },
+  ascension: { title:"Ascension", sub:"The Road On",   karma:30, badge:null,
+    line:"The Core is whole, the summit is crossed, and the road does not end at it." },
+  defiance:  { title:"Defiance",  sub:"Against Heaven", karma:50, badge:"Nine-Thunder",
+    line:"Nine thunders, one survivor. They will tell that wrong for a thousand years." },
+  refusal:   { title:"Refusal",   sub:"Not Crossing",  karma:20, badge:"The Patient",
+    line:"The safest cultivator is the one who never rises." }
+};
+const BADGES = Object.keys(ENDINGS).map(k=>ENDINGS[k].badge).filter(Boolean);
+
+function endRun(type){
+  if(S.run.closed) return;
+  const e = ENDINGS[type];
+  if(!e) return;
+  clearField();
+  S.run.closed = type;
+  S.run.closedLife = S.lives;
+  S.karma += e.karma;
+  S.tally[type] = (S.tally[type]||0) + 1;
+  S.lives++;
+  if(e.badge && S.titles.indexOf(e.badge)===-1) S.titles.push(e.badge);
+  ui.screen="ending";
+  save();
+  showEnding(type);
+  fx.ceremonySound();
+}
+
+function showEnding(type){
+  const e = ENDINGS[type];
+  if(!e) return;
+  const lifeNo = S.run.closedLife || S.lives;
+  const record = buildRecord(type, lifeNo);
+  const teasers = TEASER.map((t,i)=> "<span style='opacity:"+(i===0?.9:.35)+";margin-right:10px'>"+t+"</span>").join("");
+  modal(record.title, e.sub,
+    "<div class='quote'>"+e.line+"</div>"+
+    "<p><b>"+record.prose+"</b></p>"+
+    "<p>Karma gained: <span class='big-num'>"+e.karma+"</span> &nbsp;·&nbsp; lives lived: "+lifeNo+"</p>"+
+    "<p style='font-size:.85em;color:var(--ink-faint)'>What remains beyond this demo: "+teasers+"</p>"+
+    "<p style='font-size:.85em;color:var(--ink-faint)'>This build stops at the Golden Core. Realms past it, sects, artifacts, paths, disciples and offline growth are not built yet.</p>",
+    [ { label:"Continue to the wheel", cls:"accent", fn:openRebirth } ], true);
+}
+
+const NAME_POOL=["the Unhurried","Half a Saint","the Quick-Handed","She Who Waited","the Unfinished","Nine-Two"];
+
+function buildRecord(type, lifeNo){
+  const r = S.run;
+  const layerTxt = r.realm===REALMS.length-1 ? "the Golden Summit"
+                 : REALMS[r.realm].name+" layer "+r.layer;
+  const bits = [];
+  bits.push("She reached "+layerTxt+".");
+  bits.push("She carried her impurity from gate to gate: "+Math.round(r.impurity)+" remaining when the record closed.");
+  if(r.pillsTaken) bits.push("She refined "+r.pillsTaken+" pill"+(r.pillsTaken===1?"":"s")+" and did not once apologise for it.");
+  else bits.push("She never once lit the furnace.");
+  if(r.motesTaken || r.motesLost)
+    bits.push("She reached into the air "+fmt(r.motesTaken)+" time"+(r.motesTaken===1?"":"s")+
+      " and let "+fmt(r.motesLost)+" mote"+(r.motesLost===1?"":"s")+" go back to the mountain.");
+  /* run.deviation decays to zero long before a life ends, so the old
+     "if(r.deviation>0)" clause could almost never be true (0.4.1). */
+  if(r.deviances) bits.push("Qi deviation caught her "+r.deviances+" time"+(r.deviances===1?"":"s")+" between the gates.");
+  if(r.breakthroughs) bits.push("She broke "+r.breakthroughs+" sealed gate"+(r.breakthroughs===1?"":"s")+".");
+  else bits.push("No sealed gate ever opened for her.");
+  if(r.rushed) bits.push("She ran the Second Realm fast - "+r.rushed+" rushed condensation"+
+    (r.rushed===1?"":"s")+", and the body kept the receipts.");
+  if(r.demonBargained) bits.push("Something she bought with years walked onto the tribulation ground with her.");
+  if(r.defied) bits.push("She looked up at the thunder and did not kneel.");
+  if(r.realm===3){
+    const lit = palaceCount();
+    if(lit===PALACES.length) bits.push("All nine palaces lit. The Core was whole when she walked into it.");
+    else if(lit) bits.push("She lit "+lit+" of the nine palaces, and left the rest dark.");
+  }
+  if(type==="death") bits.push("Unused years: "+fmtY(r.years<0?0:r.years)+".");
+  if(type==="refusal") bits.push("She sat on the threshold until the mountain wore flat.");
+  const name = NAME_POOL[(lifeNo-1)%NAME_POOL.length];
+  return { title:"Her Dao Record - life "+lifeNo+" ends as "+name,
+           prose: bits.join(" ") };
+}
+
+/* ------------------------------ rebirth ---------------------------- */
+function openRebirth(){
+  ui.screen="rebirth";
+  const rows = Object.keys(PERKS).map(k=>{
+    const p=PERKS[k], t=S.perks[k];
+    if(t>=3) return "<p><b>"+p.name+"</b> - mastered.</p>";
+    const cost=p.cost[t];
+    return "<p><b>"+p.name+"</b> tier "+(t+1)+" - "+p.desc(t)+
+      " <button class='mini' data-perk='"+k+"' "+(S.karma<cost?"disabled":"")+">Buy · "+cost+" karma</button>"+
+      " <span style='color:var(--ink-faint)'>("+S.karma+" held)</span></p>";
+  }).join("");
+  const badges = S.titles.length
+    ? "<p style='font-size:.85em;color:var(--ink-faint)'>Titles earned: "+S.titles.join(" · ")+"</p>"
+    : "";
+  const tallyKeys = Object.keys(S.tally).filter(k=> S.tally[k]>0 && ENDINGS[k]);
+  const tally = tallyKeys.length
+    ? "<p style='font-size:.85em;color:var(--ink-faint)'>Lives ended: "+
+        tallyKeys.map(k=> ENDINGS[k].title+" ×"+S.tally[k]).join(" · ")+"</p>"
+    : "";
+  modal("The Wheel Turns", "The Next Life",
+    "<p>Everything is taken. Qi, meridians, palaces, herbs, the cave, the eighty years. What is not taken is karma - and karma is patient.</p>"+
+    "<p class='big-num'>"+S.karma+" karma</p>"+rows+badges+tally,
+    [ { label:"Begin another life", cls:"accent", fn:newLife },
+      { label:"Read the record again", cls:"ghost",
+        fn:()=>{ if(S.run.closed) showEnding(S.run.closed); } } ], true);
+}
+function buyPerk(k){
+  if(!Object.prototype.hasOwnProperty.call(PERKS, k)) return;
+  const p=PERKS[k], t=S.perks[k];
+  if(t>=3) return;
+  const cost=p.cost[t];
+  if(S.karma<cost){ toast("Not enough karma."); return; }
+  S.karma-=cost; S.perks[k]=t+1; save(); openRebirth();
+}
+function newLife(){
+  closeModal(true);
+  clearField();
+  S.run = freshLife(S);
+  ui.screen="play";
+  renderLog();
+  log("Life "+S.lives+". A cracked spirit root, and "+fmtY(S.run.years)+" years.", "hi");
+  const etched = PERKS.etch.tiers[S.perks.etch-1] || 0;
+  if(etched) log("Old channels are already etched. "+etched+" point"+(etched===1?"":"s")+" free.", "hi");
+  save();
+}
+
+/* ------------------------------- modal ----------------------------- */
+function modal(title, sub, body, actions, locked){
+  ui.modal = true;
+  ui.modalLocked = !!locked;
+  $("modalTitle").textContent = title;
+  $("modalSub").textContent = sub||"";
+  $("modalBody").innerHTML = body;
+  const box = $("modalActions"); box.innerHTML="";
+  (actions||[]).forEach(a=>{
+    const b=document.createElement("button");
+    b.textContent=a.label; if(a.cls) b.className=a.cls;
+    b.disabled=!!a.disabled;
+    if(a.tip) b.title=a.tip;
+    b.addEventListener("click", a.fn);
+    box.appendChild(b);
+  });
+  $("overlay").hidden=false;
+  const first = box.querySelector("button:not(:disabled)");
+  if(first) first.focus();
+}
+function closeModal(force){
+  if(ui.modalLocked && !force) return;
+  ui.modal = false;
+  ui.modalLocked = false;
+  $("overlay").hidden = true;
+  if(ui.screen === "modal") ui.screen = "play";
+}
+
+/* ------------------------------- log ------------------------------- */
+function log(text, cls){
+  const e = { t:text, c:cls||"" };
+  S.run.log.push(e);
+  trimLog();
+  appendLogEntry(e);
+  renderLogMeta();
+}
+/* The array and the page are trimmed together, so the record on screen is
+   always the record in the save (R6). */
+function trimLog(){
+  const excess = S.run.log.length - LOG_MAX;
+  if(excess<=0) return;
+  S.run.log.splice(0, excess);
+  const box=$("log");
+  for(let i=0;i<excess;i++) if(box.firstChild) box.removeChild(box.firstChild);
+}
+function renderLog(){
+  const box=$("log"); box.innerHTML="";
+  for(let i=0;i<S.run.log.length;i++) box.appendChild(logLine(S.run.log[i]));
+  scrollLogToEnd();
+  renderLogMeta();
+}
+function logLine(e){
+  const p=document.createElement("p");
+  p.textContent=e.t; if(e.c) p.className=e.c;
+  return p;
+}
+function appendLogEntry(e){
+  const box=$("log");
+  const follow = logFollows();
+  box.appendChild(logLine(e));
+  if(follow) scrollLogToEnd();
+}
+function logFollows(){
+  const box=$("log");
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+}
+function scrollLogToEnd(){ const box=$("log"); box.scrollTop = box.scrollHeight; }
+function renderLogMeta(){
+  const n = S.run.log.length;
+  setText($("logMeta"), n===0 ? ""
+    : n+" "+(n===1?"entry":"entries")+" kept · newest last · the oldest trim past "+LOG_MAX);
+}
+
+/* ------------------------------ toast ------------------------------ */
+let toastT=null;
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),1900);
+}
+
+/* -------------------------- ambient canvas --------------------------
+   Pure scenery. The canvas reads no game state and writes none, and it
+   is skipped entirely under prefers-reduced-motion. ambBurst() is the
+   only entry point the simulation has, and only with painted pixel
+   positions, so a burst can never affect the sim (R2/R8).            */
+const amb = { cv:null, ctx:null, ps:[], bs:[], w:0, h:0, on:false };
+const AMB_N = 46;
+
+function ambReduced(){
+  try{ return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  catch(e){ return false; }
+}
+function ambInit(){
+  amb.cv = $("ambient");
+  if(!amb.cv || !amb.cv.getContext) return;
+  amb.ctx = amb.cv.getContext("2d");
+  amb.on = !ambReduced();
+  ambResize();
+  window.addEventListener("resize", ambResize);
+  if(!amb.on) return;
+  for(let i=0;i<AMB_N;i++) amb.ps.push(ambDust(true));
+}
+function ambResize(){
+  if(!amb.cv) return;
+  amb.w = amb.cv.width  = window.innerWidth;
+  amb.h = amb.cv.height = window.innerHeight;
+}
+function ambDust(anywhere){
+  const ember = Math.random() < 0.18;
+  return { x:Math.random()*amb.w,
+           y:anywhere ? Math.random()*amb.h : amb.h+8,
+           r: ember ? 1.4+Math.random()*1.6 : 0.8+Math.random()*1.6,
+           vy:-(4+Math.random()*10),
+           vx:(Math.random()-0.5)*6,
+           ph:Math.random()*6.2832,
+           fr:0.3+Math.random()*0.8,
+           a:0.10+Math.random()*0.22,
+           ember:ember };
+}
+function ambBurst(x,y,col,n){
+  if(!amb.on) return;
+  const count = n||10;
+  for(let i=0;i<count;i++){
+    const a=Math.random()*6.2832, sp=40+Math.random()*120;
+    amb.bs.push({ x:x, y:y,
+      vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-30,
+      r:1+Math.random()*2, col:col||"#9c7a35",
+      life:0.5+Math.random()*0.35, max:0.85 });
+  }
+}
+function ambTick(dt, t){
+  if(!amb.on || !amb.ctx) return;
+  const c = amb.ctx;
+  c.clearRect(0,0,amb.w,amb.h);
+  for(let i=0;i<amb.ps.length;i++){
+    const p=amb.ps[i];
+    p.y += p.vy*dt;
+    p.x += (p.vx + Math.sin(t*p.fr + p.ph)*4)*dt;
+    if(p.y < -8 || p.x < -8 || p.x > amb.w+8){ amb.ps[i]=ambDust(false); continue; }
+    c.globalAlpha = p.a*(0.7+0.3*Math.sin(t*1.3+p.ph));
+    c.fillStyle = p.ember ? "#a03328" : "#9c7a35";
+    c.beginPath(); c.arc(p.x,p.y,p.r,0,6.2832); c.fill();
+  }
+  for(let i=amb.bs.length-1;i>=0;i--){
+    const b=amb.bs[i];
+    b.life -= dt;
+    if(b.life<=0){ amb.bs.splice(i,1); continue; }
+    b.x += b.vx*dt; b.y += b.vy*dt; b.vy += 120*dt;
+    c.globalAlpha = Math.max(0, b.life/b.max)*0.9;
+    c.fillStyle = b.col;
+    c.beginPath(); c.arc(b.x,b.y,b.r,0,6.2832); c.fill();
+  }
+  c.globalAlpha = 1;
+}
+
+/* -------------------------------- fx ------------------------------- */
+const fx = {
+  ctx:null,
+  init(){ if(!this.ctx){ try{ this.ctx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } },
+  blip(freq,dur,type,gain){
+    if(!S.opts.sound) return; this.init(); if(!this.ctx) return;
+    const c=this.ctx,o=c.createOscillator(),g=c.createGain();
+    o.type=type||"sine"; o.frequency.value=freq;
+    g.gain.value=gain||0.05; o.connect(g); g.connect(c.destination);
+    const t=c.currentTime; g.gain.setValueAtTime(gain||0.05,t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.start(t); o.stop(t+dur+0.02);
+  },
+  thud(){ this.blip(90,0.35,"sawtooth",0.07); },
+  ceremonySound(){ [392,523,659,784].forEach((f,i)=>setTimeout(()=>this.blip(f,0.5,"triangle",0.06), i*130)); },
+  flash(){ const f=$("flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go"); }
+};
+/* fx.ripple() was deleted in 0.4.0: no caller, no CSS rule (R6). */
+function ceremony(scale){
+  fx.flash(); fx.ceremonySound();
+  const sc=$("scene"); sc.animate(
+    [{filter:"brightness(1)"},{filter:"brightness(1.35)"},{filter:"brightness(1)"}],
+    {duration: 700*(scale||1)});
+  const rc=sc.getBoundingClientRect();
+  ambBurst(rc.left+rc.width/2, rc.top+rc.height/2,
+    getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9c7a35",
+    36);
+}
+
+/* ------------------------------- render ---------------------------- */
+function setText(el, s){ if(el && el._t!==s){ el._t=s; el.textContent=s; } }
+function setHTML(el, s){ if(el && el._h!==s){ el._h=s; el.innerHTML=s; } }
+function setStyle(el, prop, v){ if(el && el.style[prop]!==v) el.style[prop]=v; }
+function setProp(el, prop, v){ if(el && el[prop]!==v) el[prop]=v; }
+function setDisabled(el, v){ v=!!v; if(el && el.disabled!==v) el.disabled=v; }
+function setTitle(el, s){ if(el && el._ti!==s){ el._ti=s; el.title=s; } }
+function setCls(el, name, on){
+  if(!el) return; on=!!on;
+  if(on){ if(!el.classList.contains(name)) el.classList.add(name); }
+  else if(el.classList.contains(name)) el.classList.remove(name);
+}
+
+function buildNodes(){
+  const list=$("nodeList"); list.innerHTML=""; ui.nodeEls=[];
+  NODES.forEach((n,i)=>{
+    const b=document.createElement("button");
+    b.className="node"+(isMilestone(i)?" milestone":"");
+    b.innerHTML =
+      "<span class='dot'></span>"+
+      "<span class='nm'><span></span><span class='sub' style='color:var(--ink-faint);font-size:.8em'></span></span>"+
+      "<span class='cost'></span>";
+    b.querySelector(".nm span").textContent = n.name;
+    b.addEventListener("click",()=>buyNode(i));
+    list.appendChild(b);
+    ui.nodeEls.push({btn:b, sub:b.querySelector(".sub"), cost:b.querySelector(".cost"),
+                     dis:null, owned:null});
+  });
+}
+function buildPalaceUI(){
+  const grid=$("palaceGrid"); grid.innerHTML=""; ui.palaceEls=[];
+  PALACES.forEach((p,i)=>{
+    const b=document.createElement("button");
+    b.className="palace";
+    b.innerHTML =
+      "<span class='cell'></span>"+
+      "<span class='nm'></span>"+
+      "<span class='eff'></span>"+
+      "<span class='cost'></span>";
+    b.querySelector(".cell").textContent = p.cell;
+    b.querySelector(".nm").textContent = p.name;
+    b.querySelector(".eff").textContent = p.effect;
+    b.addEventListener("click",()=>buyPalace(i));
+    grid.appendChild(b);
+    ui.palaceEls.push({btn:b, cost:b.querySelector(".cost"), dis:null, line:null, owned:null});
+  });
+}
+function buildFurnaceUI(){
+  const list=$("recipeList"); list.innerHTML=""; ui.brewEls=[];
+  Object.keys(RECIPES).forEach(key=>{
+    const rc=RECIPES[key];
+    const row=document.createElement("div"); row.className="recipe";
+    const meta=document.createElement("div");
+    const name=document.createElement("b"); name.textContent=rc.label;
+    const sub=document.createElement("div"); sub.className="meta";
+    const subText=document.createElement("span");
+    sub.appendChild(subText);
+    meta.appendChild(name); meta.appendChild(sub);
+    const b=document.createElement("button");
+    b.className="mini"; b.textContent="Brew";
+    b.addEventListener("click",()=>brew(key));
+    row.appendChild(meta); row.appendChild(b);
+    list.appendChild(row);
+    ui.brewEls.push({btn:b, row:row, key:key, sub:subText, dis:null, hide:null});
+  });
+}
+function recipeResidue(key){
+  const rc = RECIPES[key];
+  if(rc.give==="clarity") return " · -"+rc.purge+" impurity";
+  if(rc.impurity) return " · +"+rc.impurity+" impurity";
+  return "";
+}
+function recipeSub(key){
+  const rc=RECIPES[key];
+  return rc.herbs+" herbs · "+fmt(rc.qi)+" qi · "+fmt(recipeDur(key))+"s — "+rc.effect+
+         recipeResidue(key);
+}
+function buildCondenseUI(){
+  ui.condenseEls = Array.prototype.map.call(document.querySelectorAll("[data-condense]"), b=>{
+    const mode=b.dataset.condense;
+    b.textContent = mode==="rushed" ? "Rushed · +"+RUSH_IMPURITY+" impurity" : "Careful";
+    return { btn:b, mode:mode };
+  });
+}
+
+const SCENE_CLASS = ["", "r1", "r2", "r3"];
+
+function render(){
+  const r=S.run, realm=R();
+  if(ui._accent!==realm.accent){ ui._accent=realm.accent;
+    document.documentElement.style.setProperty("--accent", realm.accent); }
+  setProp($("scene"), "className", SCENE_CLASS[r.realm] || "");
+
+  setHTML($("realmName"), realm.name+" <small>"+realm.stage+"</small>");
+  setText($("layerText"), isThreshold() ? "threshold" : ("layer "+r.layer+" / "+realm.layers));
+  setText($("yearsText"), fmtY(Math.max(0,r.years)));
+  setCls($("lifespan"), "low", r.years<20);
+
+  setText($("qiText"), fmt(r.qi));
+  setText($("passiveText"), fmt(boundRate())+(deviationActive()?" (!)":""));
+  setText($("moteText"), "+"+fmt(moteValue()));
+
+  const cost = layerCost();
+  const pct = Math.max(0, Math.min(100, r.qi/cost*100));
+  setStyle($("barFill"), "width", pct+"%");
+  setCls($("barOuter"), "sealed", isBott());
+  setText($("barNow"), "qi "+fmt(r.qi));
+  const sl = sealLabel();
+  setText($("barNeed"), sl ? (sl+" · need "+fmt(cost)) : "need "+fmt(cost));
+
+  const d = sealDef();
+  let req = "";
+  if(d){
+    const requireLine = sealRequireText(d);
+    const blockWhy = impurityBlock();
+    if(requireLine)          req = requireLine;
+    else if(blockWhy)        req = "SEALED - "+blockWhy;
+    else if(r.pills[d.pill]<1) req = "SEALED - requires "+pillNameFor(d.pill)+" ("+r.pills[d.pill]+"/1)";
+    else                     req = "Ready to attempt - "+Math.round(odds()*100)+"% odds";
+  }
+  if(deviationActive()) req += " · Qi Deviation "+Math.ceil(r.deviation)+"s";
+  setText($("reqLine"), req);
+
+  /* The pulse means "this will open", not "you have the qi". A gate held
+     shut by impurity or by an unfinished vessel no longer glows, and the
+     button says what it is waiting on (R7, 0.4.1). */
+  const qiReady = r.qi>=cost;
+  /* Impurity and the vessel requirement hold a SEALED layer, not an open
+    one. spendAndAdvance() has no impurity gate, so an unsealed layer at
+    90 impurity still advances - and the pulse must say so (R7). */
+  const gateOpen = qiReady && (d ? (sealRequireMet(d) && !sealBlocked()) : true);
+
+  const mainBtn=$("mainBtn");
+  let mainWhy = "";
+  if(d){
+    if(!qiReady)  mainWhy = "You need "+fmt(cost)+" qi.";
+    else if(!gateOpen) mainWhy = gateReason();
+  }
+  setDisabled(mainBtn, !qiReady || ui.screen!=="play");
+  setCls(mainBtn, "ready", gateOpen && ui.screen==="play");
+  setTitle(mainBtn, mainWhy);
+  setText(mainBtn, d ? d.cta : "ADVANCE LAYER");
+
+  const air = aliveCount();
+  setText($("fieldMeta"),
+    "field "+air+"/"+POOL_MAX+(air>=POOL_MAX?" full":"")+
+    " · hand "+HAND_CAP+"/s"+
+    " · chain x"+chainMult().toFixed(2)+
+    " · "+fmt(r.motesTaken)+" absorbed"+
+    " · "+fmt(r.motesLost)+" lost");
+
+  const ipct = Math.max(0, Math.min(100, r.impurity/IMPURITY_MAX*100));
+  setStyle($("impurityFill"), "width", ipct+"%");
+  setText($("impurityNow"), "impurity "+Math.round(r.impurity)+" / "+IMPURITY_MAX);
+  setText($("impurityHint"), impurityHint());
+  /* The class is named "blocked" and paints the ledger cinnabar, so it means
+     blocked: a sealed layer that impurity has shut. An open layer at 99 is
+     dirty but not blocked, and the red would be a false report (R7). */
+  setCls($("impurityWrap"), "blocked", isBott() && r.impurity>=IMPURITY_BLOCK);
+
+  const strain = Math.round(r.impurity/IMPURITY_MAX*6);
+  if(ui._strain!==strain){ ui._strain=strain;
+    document.documentElement.style.setProperty("--strain",(strain/10).toFixed(2)); }
+
+  const stanceOn = !!realm.condense;
+  const stanceWhy = stanceOn
+      ? (S.opts.condense==="rushed"
+          ? "Layers cost -"+Math.round((1-RUSH_DISCOUNT)*100)+"% and thicken the body (+"+RUSH_IMPURITY+" impurity each)."
+          : "Full layer cost. Nothing enters the body.")
+      : (r.realm===0 ? "The body-tempering fire admits no shortcut."
+         : r.realm===2 ? "There is no shortcut to the threshold."
+         : "The Golden Core admits no shortcut.");
+  for(let i=0;i<ui.condenseEls.length;i++){
+    const e=ui.condenseEls[i];
+    setDisabled(e.btn, !stanceOn || ui.screen!=="play");
+    setCls(e.btn, "on", S.opts.condense===e.mode && stanceOn);
+    setTitle(e.btn, stanceWhy);
+  }
+  setText($("condenseWhy"), stanceWhy);
+
+  setText($("herbText"), fmtHerb(r.herbs));
+  setText($("pillText"),
+    String(r.pills.qi) +
+    (r.pills.found? " + "+r.pills.found+" Foundation" : "") +
+    (r.pills.core ? " + "+r.pills.core+" Nine-Turn" : ""));
+  const g=$("gatherBtn");
+  setDisabled(g, r.gatherCd>0 || ui.screen!=="play");
+  setHTML(g, r.gatherCd>0 ? "Gather herbs ("+Math.ceil(r.gatherCd)+"s)"
+                          : "Gather herbs <span style='color:var(--ink-faint)'>(G)</span>");
+  setText($("gardenText"), r.garden
+    ? "· garden: +"+Math.round((herbYieldMult()-1)*100)+"% herb yield, 1 herb / "+GARDEN_CD+"s"
+    : "");
+
+  const fb=$("furnaceBtn");
+  setDisabled(fb, !r.furnace);
+  setText(fb, r.furnace ? "Furnace - "+(r.brew?"burning":"ready")+" (B)"
+                        : "Furnace - locked (B)");
+  setProp($("furnacePanel"), "hidden", !(r.furnace && $("furnacePanel").dataset.open==="1"));
+
+  for(let i=0;i<ui.brewEls.length;i++){
+    const e=ui.brewEls[i], rc=RECIPES[e.key];
+    const hide = (rc.realm!==undefined && r.realm<rc.realm);
+    if(e.hide!==hide){ e.hide=hide; e.row.style.display = hide ? "none" : ""; }
+    setText(e.sub, recipeSub(e.key));
+    const dis = !!canBrew(e.key);
+    if(e.dis!==dis){ e.dis=dis; setDisabled(e.btn, dis); }
+  }
+
+  const brewing = !!r.brew;
+  /* The string is built from TWO facts - which recipe is in the furnace, and
+     whether the furnace exists at all - so the cache key has to be both. A
+     key of "recipe or null" made null mean two different things, and a fresh
+     life with no furnace re-rendered as "Refining ..." forever, because the
+     key never changed (R6/R8, 0.4.5). "locked" and null can no longer collide. */
+  const bKey = brewing ? r.brew.key : (r.furnace ? null : "locked");
+  if(ui._brewKey !== bKey){
+    ui._brewKey = bKey;
+    setText($("brewText"), brewing
+      ? "Refining "+RECIPES[bKey].label+"..."
+      : "The furnace is "+(r.furnace?"cold.":"still locked."));
+  }
+  setProp($("brewBar"), "hidden", !brewing);
+  if(brewing){
+    const dur = recipeDur(bKey);
+    setText($("brewText"), "Refining "+RECIPES[bKey].label+"... "+
+      r.brew.t.toFixed(1)+"s / "+fmt(dur)+"s");
+    setStyle($("brewFill"), "width",
+      Math.max(0, Math.min(100, r.brew.t/dur*100)).toFixed(1)+"%");
+  }
+
+  const golden = (r.realm===3);
+  setProp($("meridianWrap"), "hidden", golden);
+  setProp($("palaceWrap"), "hidden", !golden);
+  setText($("progressionTitle"),
+    golden ? "Golden Core - nine palaces" : "Conception Vessel - twelve channels");
+
+  if(golden){
+    const lines = palaceLineCount();
+    const whole = r.palaces.every(Boolean);
+    setText($("palaceSummary"),
+      "Conception Vessel sealed · "+nodeCount()+"/"+NODES.length+" · +"+Math.round(bonus()*100)+
+      "% draw · the well the Core draws from<br>"+
+      palaceCount()+"/9 palaces" +
+      (lines ? " · "+lines+" line"+(lines===1?"":"s")+" complete (+"+Math.round(PALACE_LINE_BONUS*100*lines)+"% draw)" : "") +
+      (whole ? " · Core whole (+"+Math.round((PALACE_ALL_FLOW-1)*100)+"% draw, +"+Math.round(PALACE_ALL_ODDS*100)+"% odds)"
+             : " · light all nine for +"+Math.round((PALACE_ALL_FLOW-1)*100)+"% draw"));
+    for(let i=0;i<ui.palaceEls.length;i++){
+      const e=ui.palaceEls[i], p=PALACES[i], owned=r.palaces[i];
+      const dis = owned || r.qi<p.cost || ui.screen!=="play";
+      if(e.dis!==dis){ e.dis=dis; setDisabled(e.btn, dis); }
+      if(e.owned!==owned){ e.owned=owned; setCls(e.btn, "owned", owned); }
+      const lit = owned && inLitLine(i);
+      if(e.line!==lit){ e.line=lit; setCls(e.btn, "lineReady", lit); }
+      setText(e.cost, owned ? "lit" : "cost "+fmt(p.cost));
+    }
+  } else {
+    for(let i=0;i<NODES.length;i++){
+      const e=ui.nodeEls[i], n=NODES[i], owned=r.nodes[i];
+      const dis = owned || r.qi<n.cost || ui.screen!=="play";
+      if(e.dis!==dis){ e.dis=dis; setDisabled(e.btn, dis); }
+      if(e.owned!==owned){ e.owned=owned; setCls(e.btn, "owned", owned); }
+      setText(e.sub, "+"+n.value+" / mote"+(n.focus? " · +"+Math.round(FOCUS_PER_POINT*100)+"% focus":""));
+      setText(e.cost, owned ? "cleared" : fmt(n.cost));
+    }
+    let lit=0; for(let i=0;i<NODES.length;i++) if(r.nodes[i]) lit++;
+    setStyle($("spinePath"), "strokeDasharray", lit+" "+(NODES.length-lit));
+  }
+
+  const b=bonus();
+  /* drawMult() is the multiplier boundRate() is built from, deviation
+     included, so the headline number and the passive figure now agree. */
+  setHTML($("bonusLine"), "Draw x"+drawMult().toFixed(2)+
+    " · focus x"+focusMult().toFixed(2)+
+    (deviationActive()? " <b style='color:var(--cinnabar)'>(deviation x0.50 already applied)</b>":"")+
+    (golden ? " <b style='color:var(--accent)'>· palace alignment</b>"
+     : b>=0.5? " <b style='color:var(--accent)'>· vessel complete +50%</b>"
+      : b>0 ? " <b style='color:var(--accent)'>· lower channel +25%</b>"
+      : " · clear six points for +25%"));
+  setText($("soundBtn"), "Sound: "+(S.opts.sound?"on":"off"));
+  setText($("textBtn"),  "Text: "+(S.opts.big?"large":"normal"));
+}
+
+/* ------------------------------- loop ------------------------------ */
+let last=performance.now(), saveT=0;
+function frame(now){
+  let dt=(now-last)/1000; last=now;
+  if(dt>0.5) dt=0.5;
+  const r=S.run;
+
+  /* Ambient scenery runs on every screen, including endings and the
+     wheel: it is the mountain, and the mountain does not pause (R6:
+     ambTick() is read by this one call site). */
+  ambTick(dt, now/1000);
+
+  if(ui.screen==="play"){
+    r.qi += boundRate()*dt;
+    tickField(dt);
+    tickChain(dt);
+    if(absorbCd>0) absorbCd=Math.max(0,absorbCd-dt);
+    if(r.deviation>0) r.deviation=Math.max(0,r.deviation-dt);
+    if(r.gatherCd>0) r.gatherCd=Math.max(0,r.gatherCd-dt);
+    if(r.garden){ r.gardenT+=dt; while(r.gardenT>=GARDEN_CD){ r.gardenT-=GARDEN_CD; addHerbs(1); } }
+    if(r.brew){ r.brew.t+=dt; if(r.brew.t>=recipeDur(r.brew.key)) finishBrew(); }
+    if(!r.closed){
+      r.years -= dt/YEAR_SEC;
+      if(r.years<=0){ r.years=0; endRun("death"); }
+    }
+    saveT+=dt; if(saveT>5){ saveT=0; save(); }
+  } else if(ui.screen==="trib-run"){
+    tickTrib(dt);
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------ wiring ----------------------------- */
+function wire(){
+  $("mainBtn").addEventListener("click", advance);
+  $("gatherBtn").addEventListener("click", gather);
+  $("furnaceBtn").addEventListener("click", toggleFurnace);
+  document.querySelectorAll("[data-condense]").forEach(b=>
+    b.addEventListener("click", ()=>setCondense(b.dataset.condense)));
+  $("modalBody").addEventListener("click", e=>{
+    const b=e.target.closest("[data-perk]"); if(b) buyPerk(b.dataset.perk);
+  });
+  $("soundBtn").addEventListener("click", ()=>{ S.opts.sound=!S.opts.sound; save(); fx.init(); });
+  $("textBtn").addEventListener("click", ()=>{ S.opts.big=!S.opts.big; document.body.classList.toggle("big",S.opts.big); save(); });
+  $("resetBtn").addEventListener("click", ()=>{
+    modal("Erase everything?", "No Undo",
+      "<p class='warn'>This deletes all karma, perks and records. It cannot be undone.</p>",
+      [{label:"Erase", cls:"", fn:()=>{ try{
+         localStorage.removeItem(LS); }catch(e){}
+         S=defaultState(); S.seenIntro=true; ui.screen="play";
+         /* undefined, not null: null is now the "cold furnace" key, and writing
+            it here would claim a cache entry that was never made. */
+         resetTrib(); clearField(); ui._strain=0; ui._accent=null; ui._brewKey=undefined;
+         document.documentElement.style.setProperty("--strain","0");
+         closeModal(true);
+         buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildField(); measureField();
+         document.body.classList.remove("big");
+         $("furnacePanel").dataset.open="0";
+         renderLog();
+         log("A new cave. A new mortal. Eighty years.","hi");
+         save(); render(); }},
+       {label:"Keep it", cls:"ghost", fn:()=>closeModal(true)}]);
+  });
+  /* ui.modalLocked is the whole story now (R4). The old handler also
+     tested the screen and the action count, which happened to cover the
+     one dialog that was missing its lock. */
+  document.addEventListener("keydown", e=>{
+    const k = (e.key||"").toLowerCase();
+    if(k==="g" && ui.screen==="play") gather();
+    if(k==="b" && S.run.furnace && ui.screen==="play") toggleFurnace();
+    if(k==="escape" && ui.modal && !ui.modalLocked) closeModal();
+  });
+  window.addEventListener("beforeunload", save);
+
+  /* The field is measured, never guessed. A layout read in a resize
+     handler is not a layout read in render() (R8). */
+  if(window.ResizeObserver){
+    const ro=new ResizeObserver(()=>measureField());
+    ro.observe($("field"));
+  }
+  window.addEventListener("resize", measureField);
+  window.addEventListener("orientationchange", measureField);
+}
+function toggleFurnace(){
+  const p=$("furnacePanel");
+  p.dataset.open = p.dataset.open==="1" ? "0" : "1";
+  render();
+}
+
+/* ------------------------------ boot ------------------------------- */
+function boot(){
+  load();
+  document.body.classList.toggle("big", !!S.opts.big);
+  ambInit();
+  buildNodes(); buildPalaceUI(); buildFurnaceUI(); buildCondenseUI();
+  buildField(); measureField();
+  wire(); renderLog(); render();
+  if(loadNote){ toast(loadNote); log(loadNote, "bad"); }
+  setText($("buildLine"), "v"+VERSION);
+  setProp($("buildLine"), "title", "One screen · no offline · the Golden Core is the last realm built");
+  if(!S.seenIntro){
+    S.seenIntro=true; save();
+    ui.screen="modal";
+    /* Locked (R4): the first log line is written by Begin, and an Escape
+       used to close the dialog before it could run. The Begin handler must
+       force-close: a locked dialog ignores an unforsed closeModal(), and
+       the overlay would then cover a sim that is already running. */
+    modal("First Breath", "Awakening",
+      "<p>A cave above the river. One candle. Eighty years.</p>"+
+      "<p>Qi is in everything - the stone, the rain, the dead air of this cave. "+
+      "It has never once waited to be taken.</p>"+
+      "<p>Some of it comes to you on its own. Most of it hangs in the air, and "+
+      "hangs for only a few seconds. What you take with your hand, you keep.</p>"+
+      "<p class='quote'>Breathe. The mountain is patient. You are not.</p>",
+      [{label:"Begin", cls:"accent", fn:()=>{ closeModal(true); ui.screen="play";
+        log("A cave above the river. One candle. Eighty years.","hi"); }}], true);
+  } else if(S.run.closed){
+    ui.screen="ending";
+    showEnding(S.run.closed);
+  } else if(S.run.years<=0.01){
+    ui.screen="play";
+    endRun("death");
+  }
+  requestAnimationFrame(frame);
+}
+boot();
+})();
+</script>
+</body>
+</html>
